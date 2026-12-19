@@ -59,7 +59,8 @@ pub fn to_i64(x: BigInt) -> Result[i64, Error] {
         if m > 9223372036854775808 {
             return Error(Overflow)
         }
-        return Ok(int.wrapping_neg(int.truncate::[u64, i64](m)))
+        // m is in [1, 2^63], so m - 1 fits i64 and -1 - (m - 1) cannot overflow.
+        return Ok(-1 - int.truncate::[u64, i64](m - 1))
     }
     let Some(v) = int.try_narrow::[u64, i64](m) else {
         return Error(Overflow)

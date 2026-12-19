@@ -77,6 +77,13 @@ pub fn cmp(a: BigUint, b: BigUint) -> Order {
     limbs.cmp(a.limbs, b.limbs)
 }
 
+/// Orders a + b against c * m without forming either side; usually decided
+/// by the top limbs. With m = 1 it orders a sum against a number, and with
+/// b = 0 and m = q + 1 it tells whether q is floor(a / c) once a >= q * c.
+pub fn cmp_sum_mul_u32(a: BigUint, b: BigUint, c: BigUint, m: u32) -> Order {
+    limbs.cmp_sum_mul(a.limbs, b.limbs, c.limbs, m)
+}
+
 pub fn cmp_u64(a: BigUint, x: u64) -> Order {
     let Some(v) = limbs.to_u64(a.limbs) else {
         return Greater
@@ -160,6 +167,15 @@ pub fn div_rem(a: BigUint, b: BigUint) -> Result[(BigUint, BigUint), bigint.Erro
     }
     let (q, r) = limbs.div_rem(a.limbs, b.limbs)
     Ok((BigUint(limbs: q), BigUint(limbs: r)))
+}
+
+/// a = a % b in place, returning a / b, or DivisionByZero with a unchanged.
+/// A quotient below 2^32 is one fused pass over a's own limbs.
+pub fn div_rem_assign(mut a: BigUint, b: BigUint) -> Result[BigUint, bigint.Error] {
+    if list.len(b.limbs) == 0 {
+        return Error(DivisionByZero)
+    }
+    Ok(BigUint(limbs: limbs.div_rem_in_place(mut a.limbs, b.limbs)))
 }
 
 pub fn div(a: BigUint, b: BigUint) -> Result[BigUint, bigint.Error] {
@@ -268,6 +284,84 @@ pub fn sub_mul_u32_assign(mut a: BigUint, b: BigUint, m: u32) -> Result[(), bigi
     } else {
         Error(Underflow)
     }
+}
+
+/// a = a * m + b * c in one pass.
+pub fn mul_add_mul_u32_assign(mut a: BigUint, m: u32, b: BigUint, c: u32) {
+    let (x, _) = option.unwrap(limbs.lin_div_exact(mut a.limbs, b.limbs, m, c, 0, 0, 1, false))
+    a.limbs = x
+}
+
+/// a = a / d when d divides a, as GMP's divexact_ui: one pass of multiplies
+/// with no hardware divide. Refuses with DivisionByZero, or with Invalid when
+/// d does not divide a, and leaves a unchanged.
+pub fn div_exact_u32_assign(mut a: BigUint, d: u32) -> Result[(), bigint.Error] {
+    mul_add_mul_div_exact_u32_assign(mut a, 1, zero(), 0, d)
+}
+
+/// a = a * m / d in one pass when d divides a * m, as when stepping a
+/// binomial coefficient. Refuses as div_exact_u32_assign does.
+pub fn mul_div_exact_u32_assign(mut a: BigUint, m: u32, d: u32) -> Result[(), bigint.Error] {
+    mul_add_mul_div_exact_u32_assign(mut a, m, zero(), 0, d)
+}
+
+/// a = (a * m + b * c) / d in one pass when d divides a * m + b * c. Refuses
+/// with DivisionByZero, or with Invalid when d does not divide the sum, and
+/// leaves a unchanged.
+pub fn mul_add_mul_div_exact_u32_assign(
+    mut a: BigUint,
+    m: u32,
+    b: BigUint,
+    c: u32,
+    d: u32,
+) -> Result[(), bigint.Error] {
+    if d == 0 {
+        return Error(DivisionByZero)
+    }
+    let Some((x, _)) = limbs.lin_div_exact(mut a.limbs, b.limbs, m, c, 0, 0, d, false) else {
+        return Error(Invalid)
+    }
+    a.limbs = x
+    Ok(())
+}
+
+/// (a, b) = ((a * m00 + b * m01) / d, (a * m10 + b * m11) / d) in one pass
+/// when d divides both sums: an integer 2x2 matrix applied to the pair with a
+/// known common factor removed, the step of Gosper and Gibbons spigots and
+/// other linear fractional transformations. The two exact divisions overlap,
+/// so the pair costs about as much as one. Refuses with DivisionByZero, or
+/// with Invalid when d does not divide a sum, and leaves both unchanged.
+pub fn mat2_mul_div_exact_u32_assign(
+    mut a: BigUint,
+    mut b: BigUint,
+    m00: u32,
+    m01: u32,
+    m10: u32,
+    m11: u32,
+    d: u32,
+) -> Result[(), bigint.Error] {
+    if d == 0 {
+        return Error(DivisionByZero)
+    }
+    let Some((x, y)) = limbs.lin_div_exact(mut a.limbs, b.limbs, m00, m01, m10, m11, d, true) else {
+        return Error(Invalid)
+    }
+    a.limbs = x
+    b.limbs = y
+    Ok(())
+}
+
+/// floor(a / b) as a word without forming the remainder, usually from the
+/// top limbs alone. Refuses with DivisionByZero, or with Overflow when the
+/// quotient is 2^32 or more.
+pub fn quotient_u32(a: BigUint, b: BigUint) -> Result[u32, bigint.Error] {
+    if list.len(b.limbs) == 0 {
+        return Error(DivisionByZero)
+    }
+    let Some(q) = limbs.quotient_small(a.limbs, b.limbs) else {
+        return Error(Overflow)
+    }
+    Ok(q)
 }
 
 /// (a / d, a % d) in one pass, or DivisionByZero.

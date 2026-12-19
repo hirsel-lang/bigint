@@ -328,34 +328,64 @@ fn bytes_match_python() {
     }
 }
 
+// The odd LCM gains a factor p exactly when h is a power of the prime p.
+fn growth(h: u32) -> u32 {
+    let mut p = 3u32
+    while p * p <= h {
+        if h % p == 0 {
+            let mut rest = h / p
+            while rest % p == 0 {
+                rest = rest / p
+            }
+            if rest == 1 {
+                return p
+            }
+            return 1
+        }
+        p += 2
+    }
+    h
+}
+
 // Gibbons's spigot on the in-place word operations, the pidigits hot path.
-// It tracks w = 3q + r, which stays nonnegative, so the state is unsigned
-// and each digit is one division whose remainder is the next 10w.
+// It tracks w = 3q + r, which stays nonnegative, and keeps t at
+// lcm(1, 3, ..., 2k + 1) rather than the odd product: for every odd prime
+// power P, floor((2k + 1) / P) - 2 floor(k / P) is 0 or 1, so the LCM clears
+// every denominator and the rest of 2k + 1 divides both new numerators.
 fn pi_digits(n: u64) -> String {
     let mut q = bigint.biguint.one()
     let mut w = bigint.biguint.from_u32(3)
     let mut t = bigint.biguint.one()
     let mut k = 0u32
+    let mut scale = 1u32
     let mut out = string.new()
     let mut count = 0u64
     while count < n {
         k += 1
-        let k2 = 2 * k + 1
-        bigint.biguint.mul_u32_assign(mut w, k2)
-        bigint.biguint.add_mul_u32_assign(mut w, q, k - 1)
-        bigint.biguint.mul_u32_assign(mut q, k)
-        bigint.biguint.mul_u32_assign(mut t, k2)
-        let (d, rem) = result.unwrap(bigint.biguint.div_rem(w, t))
-        let mut slack = clone(rem)
-        bigint.biguint.add_assign(mut slack, q)
-        if bigint.biguint.cmp(slack, t) != Less {
+        let odd = 2 * k + 1
+        let h = growth(odd)
+        let g = odd / h
+        // (q, w) = (k q, (k - 1) q + odd w) * scale / g and t = h t, where
+        // scale = 10 folds in the previous digit's production.
+        result
+            .unwrap(bigint.biguint.mat2_mul_div_exact_u32_assign(
+            mut q,
+            mut w,
+            scale * k,
+            0,
+            scale * (k - 1),
+            scale * odd,
+            g,
+        ))
+        bigint.biguint.mul_u32_assign(mut t, h)
+        scale = 1
+        let digit = result.unwrap(bigint.biguint.quotient_u32(w, t))
+        if bigint.biguint.cmp_sum_mul_u32(w, q, t, digit + 1) != Less {
             continue
         }
-        let digit: u32 = int.narrow(result.unwrap(bigint.biguint.to_u64(d)))
+        result.unwrap(bigint.biguint.sub_mul_u32_assign(mut w, t, digit))
+        scale = 10
         string.push(mut out, "\(digit)")
-        w = rem
-        bigint.biguint.mul_u32_assign(mut w, 10)
-        bigint.biguint.mul_u32_assign(mut q, 10)
         count += 1
     }
     out
@@ -366,4 +396,112 @@ fn pidigits_spigot_matches_python() {
     let lines = split(vectors.pi(), b'\n')
     let f = split(lines[0], b' ')
     assert(pi_digits(1000) == f[2])
+}
+
+fn refusal(e: bigint.Error) -> String {
+    if e == DivisionByZero {
+        return "zero"
+    }
+    assert(e == Invalid)
+    "inexact"
+}
+
+fn exact_or_refusal(
+    r: Result[(), bigint.Error],
+    x: bigint.biguint.BigUint,
+    before: bigint.biguint.BigUint,
+) -> String {
+    match r {
+        Ok(()) => uhx(x),
+        Error(e) => {
+            assert(x == before)
+            refusal(e)
+        },
+    }
+}
+
+@test
+fn exact_division_and_word_quotients_match_python() {
+    for line in split(vectors.exact(), b'\n') {
+        let f = split(line, b' ')
+        let a = ubig(f[1])
+        let b = ubig(f[2])
+        let mut out: List[String] = list.new()
+        for i in 0u64 .. 3 {
+            list.push(mut out, clone(f[i]))
+        }
+        if f[0] == "lin" {
+            let m00: u32 = int.narrow(word(f[3]))
+            let m01: u32 = int.narrow(word(f[4]))
+            let m10: u32 = int.narrow(word(f[5]))
+            let m11: u32 = int.narrow(word(f[6]))
+            let d: u32 = int.narrow(word(f[7]))
+            for i in 3u64 .. 8 {
+                list.push(mut out, clone(f[i]))
+            }
+            let mut sum = clone(a)
+            bigint.biguint.mul_add_mul_u32_assign(mut sum, m00, b, m01)
+            list.push(mut out, uhx(sum))
+            let mut x = clone(a)
+            let r = bigint.biguint.div_exact_u32_assign(mut x, d)
+            list.push(mut out, exact_or_refusal(r, x, a))
+            x = clone(a)
+            let r = bigint.biguint.mul_div_exact_u32_assign(mut x, m00, d)
+            list.push(mut out, exact_or_refusal(r, x, a))
+            x = clone(a)
+            let r = bigint.biguint.mul_add_mul_div_exact_u32_assign(mut x, m00, b, m01, d)
+            list.push(mut out, exact_or_refusal(r, x, a))
+            x = clone(a)
+            let mut y = clone(b)
+            match bigint.biguint.mat2_mul_div_exact_u32_assign(
+                mut x,
+                mut y,
+                m00,
+                m01,
+                m10,
+                m11,
+                d,
+            ) {
+                Ok(()) => {
+                    list.push(mut out, uhx(x))
+                    list.push(mut out, uhx(y))
+                },
+                Error(e) => {
+                    assert(x == a && y == b)
+                    list.push(mut out, refusal(e))
+                    list.push(mut out, refusal(e))
+                },
+            }
+        } else if f[0] == "quot" {
+            let mut u = clone(a)
+            match bigint.biguint.div_rem_assign(mut u, b) {
+                Ok(q) => {
+                    let (dq, dr) = result.unwrap(bigint.biguint.div_rem(a, b))
+                    assert(dq == q && dr == u)
+                    list.push(mut out, uhx(q))
+                    list.push(mut out, uhx(u))
+                },
+                Error(e) => {
+                    assert(e == DivisionByZero && u == a)
+                    list.push(mut out, "zero")
+                    list.push(mut out, "zero")
+                },
+            }
+            match bigint.biguint.quotient_u32(a, b) {
+                Ok(q) => list.push(mut out, "\(q:x)"),
+                Error(Overflow) => list.push(mut out, "over"),
+                Error(e) => {
+                    assert(e == DivisionByZero)
+                    list.push(mut out, "zero")
+                },
+            }
+        } else {
+            let c = ubig(f[3])
+            let m: u32 = int.narrow(word(f[4]))
+            list.push(mut out, clone(f[3]))
+            list.push(mut out, clone(f[4]))
+            list.push(mut out, order_text(bigint.biguint.cmp_sum_mul_u32(a, b, c, m)))
+        }
+        assert(join(out) == line)
+    }
 }

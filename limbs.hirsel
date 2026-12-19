@@ -157,6 +157,9 @@ pkg fn sub(a: List[u32], b: List[u32]) -> List[u32] {
 
 // a = a * m + c.
 pkg fn mul_add_small(mut a: List[u32], m: u32, c: u32) {
+    if m == 1 && c == 0 {
+        return
+    }
     if m == 0 {
         list.clear(mut a)
         if c != 0 {
@@ -166,8 +169,9 @@ pkg fn mul_add_small(mut a: List[u32], m: u32, c: u32) {
     }
     let mm: u64 = int.widen(m)
     let mut carry: u64 = int.widen(c)
+    // (2^32 - 1)^2 plus a carry below 2^32 fits a u64.
     for i in 0u64 .. list.len(a) {
-        let p: u64 = int.widen(a[i]) * mm + carry
+        let p = int.wrapping_add(int.wrapping_mul(int.widen::[u32, u64](a[i]), mm), carry)
         a[i] = int.truncate(p)
         carry = p >> 32
     }
@@ -305,6 +309,308 @@ pkg fn rem_small(a: List[u32], d: u32) -> u32 {
         r = cur % dd
     }
     int.narrow(r)
+}
+
+// The inverse of odd d modulo 2^64. d * d = 1 (mod 8) gives three correct
+// low bits, and each Newton step doubles them.
+fn inverse_word(d: u32) -> u64 {
+    let w: u64 = int.widen(d)
+    let mut x = w
+    for _ in 0u64 .. 5 {
+        x = int.wrapping_mul(x, int.wrapping_sub(2, int.wrapping_mul(w, x)))
+    }
+    x
+}
+
+// Exact linear maps for d != 0: returns ((a * m00 + b * m01) / d,
+// (a * m10 + b * m11) / d), the second empty unless `two`, or None when d
+// does not divide a sum. a and b keep their values.
+//
+// The sums run over 64-bit words, two limbs at a time, and each word of a
+// sum is below 2^97, so its carry stays below 2^34 and one more word flushes
+// it. The odd part of d divides by multiplying with its inverse modulo 2^64
+// from the low word up (Jebelean's exact division), so no step needs a
+// hardware divide: with x the next word and c <= odd the borrow, q = (x - c)
+// * inverse and the next borrow is the high word of q * odd, plus one when
+// x - c wrapped. The quotient is exact exactly when the last borrow is 0.
+// With `two` the two borrow chains are independent, so the pair costs about
+// one. The power of two in d shifts out after.
+pkg fn lin_div_exact(
+    mut a: List[u32],
+    b: List[u32],
+    m00: u32,
+    m01: u32,
+    m10: u32,
+    m11: u32,
+    d: u32,
+    two: bool,
+) -> Option[(List[u32], List[u32])] {
+    let use_b = list.len(b) > 0 && (m01 != 0 || (two && m11 != 0))
+    let lb = if use_b {
+        list.len(b)
+    } else {
+        0
+    }
+    let mut n = list.len(a)
+    if lb > n {
+        n = lb
+    }
+    n += n % 2
+    let have = list.len(a)
+    if have < n {
+        list.fill(mut a, n - have, 0)
+    }
+    let words = n / 2
+    let shift = int.trailing_zeros(d)
+    let odd = d >> shift
+    let oo: u64 = int.widen(odd)
+    let inv = inverse_word(odd)
+    let w00: u64 = int.widen(m00)
+    let w01: u64 = int.widen(m01)
+    let w10: u64 = int.widen(m10)
+    let w11: u64 = int.widen(m11)
+    let mut out0: List[u32] = list.with_capacity(n + 2)
+    let mut out1: List[u32] = list.with_capacity(
+        if two {
+            n + 2
+        } else {
+            0
+        },
+    )
+    let mut carry0 = 0u64
+    let mut carry1 = 0u64
+    let mut borrow0 = 0u64
+    let mut borrow1 = 0u64
+    // Carries and borrows ride the carry intrinsics rather than branches:
+    // they are data dependent, so a branch would mispredict often.
+    for j in 0u64 .. words + 1 {
+        let mut xa = 0u64
+        let mut xb = 0u64
+        if j < words {
+            xa = int.widen::[u32, u64](a[2 * j]) | (int.widen::[u32, u64](a[2 * j + 1]) << 32)
+            if 2 * j + 1 < lb {
+                xb = int.widen::[u32, u64](b[2 * j]) | (int.widen::[u32, u64](b[2 * j + 1]) << 32)
+            } else if 2 * j < lb {
+                xb = int.widen(b[2 * j])
+            }
+        }
+        // Each high word is below 2^32, so no high sum can wrap.
+        let (h0, l0) = int.mul_wide(xa, w00)
+        let (g0, k0) = int.mul_wide(xb, w01)
+        let (p0, c0) = int.add_carry(l0, k0, false)
+        let (sum0, e0) = int.add_carry(p0, carry0, false)
+        let (f0, _) = int.add_carry(h0, g0, c0)
+        let (high0, _) = int.add_carry(f0, 0, e0)
+        carry0 = high0
+        let (low0, v0) = int.sub_borrow(sum0, borrow0, false)
+        let q0 = int.wrapping_mul(low0, inv)
+        let (top0, _) = int.mul_wide(q0, oo)
+        let (next0, _) = int.add_carry(top0, 0, v0)
+        borrow0 = next0
+        list.push(mut out0, int.truncate(q0))
+        list.push(mut out0, int.truncate(q0 >> 32))
+        if two {
+            let (h1, l1) = int.mul_wide(xa, w10)
+            let (g1, k1) = int.mul_wide(xb, w11)
+            let (p1, c1) = int.add_carry(l1, k1, false)
+            let (sum1, e1) = int.add_carry(p1, carry1, false)
+            let (f1, _) = int.add_carry(h1, g1, c1)
+            let (high1, _) = int.add_carry(f1, 0, e1)
+            carry1 = high1
+            let (low1, v1) = int.sub_borrow(sum1, borrow1, false)
+            let q1 = int.wrapping_mul(low1, inv)
+            let (top1, _) = int.mul_wide(q1, oo)
+            let (next1, _) = int.add_carry(top1, 0, v1)
+            borrow1 = next1
+            list.push(mut out1, int.truncate(q1))
+            list.push(mut out1, int.truncate(q1 >> 32))
+        }
+    }
+    normalize(mut a)
+    if borrow0 != 0 || borrow1 != 0 {
+        return None
+    }
+    if !shift_out(mut out0, shift) || !shift_out(mut out1, shift) {
+        return None
+    }
+    Some((out0, out1))
+}
+
+// a / 2^s when it is exact, normalized, or false.
+fn shift_out(mut a: List[u32], s: u32) -> bool {
+    let n = list.len(a)
+    if s > 0 && n > 0 {
+        if a[0] & ((1u32 << s) - 1) != 0 {
+            return false
+        }
+        for i in 1u64 .. n {
+            a[i - 1] = (a[i - 1] >> s) | (a[i] << (32 - s))
+        }
+        a[n - 1] = a[n - 1] >> s
+    }
+    normalize(mut a)
+    true
+}
+
+fn limb_or_zero(a: List[u32], i: u64) -> u64 {
+    if i < list.len(a) {
+        int.widen(a[i])
+    } else {
+        0
+    }
+}
+
+// The 64 bits of a from bit lo up, with zeros above the top limb.
+fn bits_at(a: List[u32], lo: u64) -> u64 {
+    let i = lo / 32
+    let s = lo % 32
+    let w0 = limb_or_zero(a, i)
+    let w1 = limb_or_zero(a, i + 1)
+    if s == 0 {
+        return w0 | (w1 << 32)
+    }
+    (w0 >> s) | (w1 << (32 - s)) | (limb_or_zero(a, i + 2) << (64 - s))
+}
+
+// For normalized u >= v with len(v) >= 2 and bit_len(u) <= bit_len(v) + 31,
+// so the quotient is below 2^32: leaves u % v in u and returns u / v. With
+// v's top 32 bits T and u's bits from the same position U < 2^63, U / (T + 1)
+// never exceeds the quotient and falls short by at most 3. One fused pass
+// subtracts the estimate, and each shortfall costs one more subtraction.
+fn div_rem_narrow(mut u: List[u32], v: List[u32]) -> u64 {
+    let s = bit_len(v) - 32
+    let top = bits_at(v, s) & MASK
+    let mut q = bits_at(u, s) / (top + 1)
+    if q != 0 {
+        let fits = sub_mul_small(mut u, v, int.narrow(q))
+        assert(fits)
+    }
+    while cmp(u, v) != Less {
+        sub_at(mut u, 0, v)
+        normalize(mut u)
+        q += 1
+    }
+    q
+}
+
+fn narrow_quotient(u: List[u32], v: List[u32]) -> bool {
+    bit_len(u) <= bit_len(v) + 31
+}
+
+// For normalized u and nonzero normalized v: leaves u % v in u and returns
+// u / v. A quotient below 2^32 reuses u's limbs and allocates one word.
+pkg fn div_rem_in_place(mut u: List[u32], v: List[u32]) -> List[u32] {
+    if cmp(u, v) == Less {
+        return list.new()
+    }
+    if list.len(v) == 1 {
+        let mut q = dup(u)
+        let r = div_rem_small(mut q, v[0])
+        list.clear(mut u)
+        if r != 0 {
+            list.push(mut u, r)
+        }
+        return q
+    }
+    if narrow_quotient(u, v) {
+        return from_u64(div_rem_narrow(mut u, v))
+    }
+    let (q, r) = div_rem_long(u, v)
+    u = r
+    q
+}
+
+// Orders a + b against c * m for 1 <= m < 2^31 from the top limb down,
+// without forming either side. Below limb i, a + b adds less than
+// 2 * 2^(32i) and c * m less than m * 2^(32i), so a running difference of at
+// least m or at most -2 decides the order, and any other stays in [-1, m)
+// where one more limb keeps it inside an i64.
+fn cmp_sum_mul_narrow(a: List[u32], b: List[u32], c: List[u32], m: u64) -> Order {
+    let top = if list.len(a) < list.len(b) {
+        list.len(b)
+    } else {
+        list.len(a)
+    }
+    let cn = list.len(c)
+    if cn > top + 1 {
+        return Less
+    }
+    let mut i = if cn > top {
+        cn
+    } else {
+        top
+    }
+    let mi: i64 = int.narrow(m)
+    let mut diff = 0i64
+    while i > 0 {
+        i -= 1
+        let x: i64 = int.narrow(limb_or_zero(a, i) + limb_or_zero(b, i))
+        let y: i64 = int.narrow(limb_or_zero(c, i))
+        diff = diff * 4294967296 + x - y * mi
+        if diff >= mi {
+            return Greater
+        }
+        if diff <= -2 {
+            return Less
+        }
+    }
+    if diff == 0 {
+        Equal
+    } else if diff > 0 {
+        Greater
+    } else {
+        Less
+    }
+}
+
+pkg fn cmp_sum_mul(a: List[u32], b: List[u32], c: List[u32], m: u32) -> Order {
+    if m == 0 || list.len(c) == 0 {
+        return if list.len(a) == 0 && list.len(b) == 0 {
+            Equal
+        } else {
+            Greater
+        }
+    }
+    if m >> 31 == 0 {
+        return cmp_sum_mul_narrow(a, b, c, int.widen(m))
+    }
+    let mut product = dup(c)
+    mul_add_small(mut product, m, 0)
+    cmp_sum_mul_narrow(a, b, product, 1)
+}
+
+// floor(u / v) for nonzero normalized v when it is below 2^32, without
+// forming a remainder. A quotient below 2^30 starts from the estimate of
+// div_rem_narrow and settles each of its at most three corrections with a
+// top-down comparison, which usually reads only the top limbs.
+pkg fn quotient_small(u: List[u32], v: List[u32]) -> Option[u32] {
+    if cmp(u, v) == Less {
+        return Some(0)
+    }
+    if list.len(v) == 1 {
+        let Some(x) = to_u64(u) else {
+            return None
+        }
+        return int.try_narrow(x / int.widen::[u32, u64](v[0]))
+    }
+    let empty: List[u32] = list.new()
+    if bit_len(u) <= bit_len(v) + 29 {
+        let s = bit_len(v) - 32
+        let top = bits_at(v, s) & MASK
+        let mut q: u32 = int.narrow(bits_at(u, s) / (top + 1))
+        while cmp_sum_mul_narrow(u, empty, v, int.widen(q + 1)) != Less {
+            q += 1
+        }
+        return Some(q)
+    }
+    if bit_len(u) > bit_len(v) + 32 {
+        return None
+    }
+    let (q, _) = div_rem(u, v)
+    let Some(x) = to_u64(q) else {
+        return None
+    }
+    int.try_narrow(x)
 }
 
 fn mul_school(a: List[u32], ao: u64, an: u64, b: List[u32], bo: u64, bn: u64) -> List[u32] {
@@ -508,6 +814,11 @@ pkg fn div_rem(u: List[u32], v: List[u32]) -> (List[u32], List[u32]) {
         let rem: List[u32] = from_u64(int.widen(r))
         return (q, rem)
     }
+    if narrow_quotient(u, v) {
+        let mut r = dup(u)
+        let q = div_rem_narrow(mut r, v)
+        return (from_u64(q), r)
+    }
     div_rem_long(u, v)
 }
 
@@ -517,6 +828,11 @@ pkg fn rem(u: List[u32], v: List[u32]) -> List[u32] {
     }
     if list.len(v) == 1 {
         return from_u64(int.widen(rem_small(u, v[0])))
+    }
+    if narrow_quotient(u, v) {
+        let mut r = dup(u)
+        div_rem_narrow(mut r, v)
+        return r
     }
     let (_, r) = div_rem_long(u, v)
     r
