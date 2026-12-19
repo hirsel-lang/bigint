@@ -1,0 +1,369 @@
+// Each law recomputes every line of a Python-generated corpus from its inputs
+// and requires the identical line, so a mismatch prints the case.
+
+fn split(s: String, sep: u8) -> List[String] {
+    let b = string.as_bytes(s)
+    let n = list.len(b)
+    let mut out: List[String] = list.new()
+    let mut start = 0u64
+    for i in 0u64 .. n + 1 {
+        if i == n || b[i] == sep {
+            if i > start {
+                list.push(mut out, string.from(string.slice(s, start, i)))
+            }
+            start = i + 1
+        }
+    }
+    out
+}
+
+fn join(parts: List[String]) -> String {
+    let mut out = string.new()
+    string.join(mut out, parts, " ")
+    out
+}
+
+fn big(s: String) -> bigint.BigInt {
+    result.unwrap(bigint.from_hex(s))
+}
+
+fn ubig(s: String) -> bigint.biguint.BigUint {
+    result.unwrap(bigint.biguint.from_hex(s))
+}
+
+fn hx(x: bigint.BigInt) -> String {
+    bigint.to_hex(x)
+}
+
+fn uhx(x: bigint.biguint.BigUint) -> String {
+    bigint.biguint.to_hex(x)
+}
+
+fn word(s: String) -> u64 {
+    result.unwrap(bigint.biguint.to_u64(ubig(s)))
+}
+
+fn order_text(o: Order) -> String {
+    match o {
+        Less => "-1",
+        Equal => "0",
+        Greater => "1",
+    }
+}
+
+fn bytes_hex(b: Bytes) -> String {
+    if list.len(b) == 0 {
+        return "_"
+    }
+    let mut out = string.new()
+    for x in b {
+        string.push_uint(mut out, int.widen(x), 16, 2, '0')
+    }
+    out
+}
+
+fn hex_bytes(s: String) -> Bytes {
+    let mut out: Bytes = list.new()
+    if s == "_" {
+        return out
+    }
+    let b = string.as_bytes(s)
+    let mut i = 0u64
+    while i < list.len(b) {
+        let hi = option.unwrap(int.ascii_digit(b[i], 16))
+        let lo = option.unwrap(int.ascii_digit(b[i + 1], 16))
+        list.push(mut out, hi * 16 + lo)
+        i += 2
+    }
+    out
+}
+
+@test
+fn binary_operations_match_python() {
+    for line in split(vectors.binary(), b'\n') {
+        let f = split(line, b' ')
+        let a = big(f[1])
+        let b = big(f[2])
+        let mut out: List[String] = ["bin", clone(f[1]), clone(f[2])]
+        list.push(mut out, hx(bigint.add(a, b)))
+        list.push(mut out, hx(bigint.sub(a, b)))
+        list.push(mut out, hx(bigint.mul(a, b)))
+        match bigint.div_rem(a, b) {
+            Ok((q, r)) => {
+                list.push(mut out, hx(q))
+                list.push(mut out, hx(r))
+                let (fq, fr) = result.unwrap(bigint.div_rem_floor(a, b))
+                list.push(mut out, hx(fq))
+                list.push(mut out, hx(fr))
+                assert(bigint.rem(a, b) == Ok(r))
+                assert(bigint.mod_floor(a, b) == Ok(fr))
+            },
+            Error(e) => {
+                assert(e == DivisionByZero)
+                assert(bigint.div_rem_floor(a, b) == Error(DivisionByZero))
+                for _ in 0u64 .. 4 {
+                    list.push(mut out, "z")
+                }
+            },
+        }
+        list.push(mut out, hx(bigint.bitand(a, b)))
+        list.push(mut out, hx(bigint.bitor(a, b)))
+        list.push(mut out, hx(bigint.bitxor(a, b)))
+        list.push(mut out, order_text(bigint.cmp(a, b)))
+        list.push(mut out, uhx(bigint.gcd(a, b)))
+        list.push(mut out, uhx(bigint.lcm(a, b)))
+        assert(join(out) == line)
+        // With both operands nonnegative the unsigned API must give the same line.
+        if !bigint.is_negative(a) && !bigint.is_negative(b) {
+            let x = ubig(f[1])
+            let y = ubig(f[2])
+            let mut u: List[String] = ["bin", clone(f[1]), clone(f[2])]
+            let mut sum = clone(x)
+            bigint.biguint.add_assign(mut sum, y)
+            list.push(mut u, uhx(sum))
+            match bigint.biguint.sub(x, y) {
+                Ok(d) => {
+                    let mut d2 = clone(x)
+                    assert(bigint.biguint.sub_assign(mut d2, y) == Ok(()))
+                    assert(d2 == d)
+                    list.push(mut u, uhx(d))
+                },
+                Error(e) => {
+                    assert(e == Underflow)
+                    list.push(mut u, "-\(uhx(bigint.biguint.abs_diff(x, y)))")
+                },
+            }
+            let mut p = clone(x)
+            bigint.biguint.mul_assign(mut p, y)
+            list.push(mut u, uhx(p))
+            match bigint.biguint.div_rem(x, y) {
+                Ok((q, r)) => {
+                    assert(bigint.biguint.rem(x, y) == Ok(clone(r)))
+                    let qs = uhx(q)
+                    let rs = uhx(r)
+                    list.push(mut u, clone(qs))
+                    list.push(mut u, clone(rs))
+                    list.push(mut u, clone(qs))
+                    list.push(mut u, clone(rs))
+                },
+                Error(_) => {
+                    for _ in 0u64 .. 4 {
+                        list.push(mut u, "z")
+                    }
+                },
+            }
+            list.push(mut u, uhx(bigint.biguint.bitand(x, y)))
+            list.push(mut u, uhx(bigint.biguint.bitor(x, y)))
+            list.push(mut u, uhx(bigint.biguint.bitxor(x, y)))
+            list.push(mut u, order_text(bigint.biguint.cmp(x, y)))
+            list.push(mut u, uhx(bigint.biguint.gcd(x, y)))
+            list.push(mut u, uhx(bigint.biguint.lcm(x, y)))
+            assert(join(u) == line)
+        }
+    }
+}
+
+@test
+fn long_division_matches_python() {
+    for line in split(vectors.division(), b'\n') {
+        let f = split(line, b' ')
+        let (q, r) = result.unwrap(bigint.biguint.div_rem(ubig(f[1]), ubig(f[2])))
+        let mut out: List[String] = ["udiv", clone(f[1]), clone(f[2])]
+        list.push(mut out, uhx(q))
+        list.push(mut out, uhx(r))
+        assert(join(out) == line)
+    }
+}
+
+@test
+fn powers_and_roots_match_python() {
+    for line in split(vectors.powers(), b'\n') {
+        let f = split(line, b' ')
+        let mut out: List[String] = [clone(f[0]), clone(f[1])]
+        if f[0] == "pow" {
+            list.push(mut out, clone(f[2]))
+            list.push(mut out, hx(result.unwrap(bigint.pow(big(f[1]), word(f[2])))))
+        } else if f[0] == "modpow" {
+            list.push(mut out, clone(f[2]))
+            list.push(mut out, clone(f[3]))
+            let r = result.unwrap(bigint.mod_pow(big(f[1]), ubig(f[2]), ubig(f[3])))
+            list.push(mut out, uhx(r))
+        } else {
+            list.push(mut out, uhx(bigint.biguint.isqrt(ubig(f[1]))))
+        }
+        assert(join(out) == line)
+    }
+}
+
+@test
+fn word_operations_match_python() {
+    for line in split(vectors.words(), b'\n') {
+        let f = split(line, b' ')
+        let a = ubig(f[1])
+        let mut out: List[String] = [clone(f[0]), clone(f[1]), clone(f[2]), clone(f[3])]
+        if f[0] == "w32" {
+            let m: u32 = int.narrow(word(f[2]))
+            let c: u32 = int.narrow(word(f[3]))
+            let d: u32 = int.narrow(word(f[7]))
+            let fused = bigint.biguint.mul_add_u32(a, m, c)
+            let mut step = bigint.biguint.mul_u32(a, m)
+            bigint.biguint.add_u32_assign(mut step, c)
+            assert(step == fused)
+            list.push(mut out, uhx(fused))
+            let (q, r) = result.unwrap(bigint.biguint.div_rem_u32(a, d))
+            assert(bigint.biguint.rem_u32(a, d) == Ok(r))
+            list.push(mut out, uhx(q))
+            list.push(mut out, "\(r:x)")
+            list.push(mut out, clone(f[7]))
+        } else if f[0] == "w64" {
+            let m = word(f[2])
+            let c = word(f[3])
+            let d = word(f[7])
+            let mut fused = clone(a)
+            bigint.biguint.mul_add_u64_assign(mut fused, m, c)
+            let mut step = bigint.biguint.mul_u64(a, m)
+            bigint.biguint.add_u64_assign(mut step, c)
+            assert(step == fused)
+            list.push(mut out, uhx(fused))
+            let (q, r) = result.unwrap(bigint.biguint.div_rem_u64(a, d))
+            list.push(mut out, uhx(q))
+            list.push(mut out, "\(r:x)")
+            list.push(mut out, clone(f[7]))
+        } else {
+            let b = ubig(f[2])
+            let m: u32 = int.narrow(word(f[3]))
+            let mut sum = clone(a)
+            bigint.biguint.add_mul_u32_assign(mut sum, b, m)
+            list.push(mut out, uhx(sum))
+            let mut diff = clone(a)
+            match bigint.biguint.sub_mul_u32_assign(mut diff, b, m) {
+                Ok(()) => list.push(mut out, uhx(diff)),
+                Error(e) => {
+                    assert(e == Underflow)
+                    assert(diff == a)
+                    list.push(mut out, "under")
+                },
+            }
+        }
+        assert(join(out) == line)
+    }
+}
+
+@test
+fn shifts_and_bits_match_python() {
+    for line in split(vectors.shifts(), b'\n') {
+        let f = split(line, b' ')
+        let x = big(f[1])
+        let s = word(f[2])
+        let mut out: List[String] = ["shift", clone(f[1]), clone(f[2])]
+        let left = result.unwrap(bigint.shl(x, s))
+        let right = bigint.shr(x, s)
+        list.push(mut out, hx(left))
+        list.push(mut out, hx(right))
+        list.push(mut out, "\(bigint.bit_len(x):x)")
+        let m = bigint.magnitude(x)
+        list.push(
+            mut out,
+            if bigint.biguint.bit(m, s) {
+                "1"
+            } else {
+                "0"
+            },
+        )
+        assert(join(out) == line)
+        if !bigint.is_negative(x) {
+            assert(uhx(result.unwrap(bigint.biguint.shl(m, s))) == f[3])
+            assert(uhx(bigint.biguint.shr(m, s)) == f[4])
+        }
+    }
+}
+
+@test
+fn radix_text_matches_python() {
+    for line in split(vectors.radix(), b'\n') {
+        let f = split(line, b' ')
+        let x = big(f[1])
+        let radix: u32 = int
+            .narrow(result
+            .unwrap(bigint.biguint.to_u64(result.unwrap(bigint.biguint.from_decimal(f[2])))))
+        let text = result.unwrap(bigint.to_str_radix(x, radix))
+        assert(join([clone(f[0]), clone(f[1]), clone(f[2]), text]) == line)
+        assert(bigint.from_str_radix(f[3], radix) == Ok(clone(x)))
+        let mut upper = string.new()
+        string.push_upper(mut upper, f[3])
+        assert(bigint.from_str_radix(upper, radix) == Ok(clone(x)))
+        if !bigint.is_negative(x) {
+            let m = bigint.magnitude(x)
+            assert(bigint.biguint.to_str_radix(m, radix) == Ok(string.from(f[3])))
+            assert(bigint.biguint.from_str_radix(f[3], radix) == Ok(m))
+        }
+        if radix == 10 {
+            assert(bigint.to_decimal(x) == f[3])
+        }
+    }
+}
+
+@test
+fn bytes_match_python() {
+    for line in split(vectors.byte_strings(), b'\n') {
+        let f = split(line, b' ')
+        let x = big(f[1])
+        let m = bigint.magnitude(x)
+        let be = bigint.biguint.to_be_bytes(m)
+        let le = bigint.biguint.to_le_bytes(m)
+        let sbe = bigint.to_signed_be_bytes(x)
+        let sle = bigint.to_signed_le_bytes(x)
+        let out: List[
+            String,
+        ] = [clone(f[0]), clone(f[1]), bytes_hex(be), bytes_hex(le), bytes_hex(sbe), bytes_hex(sle)]
+        assert(join(out) == line)
+        assert(bigint.biguint.from_be_bytes(hex_bytes(f[2])) == m)
+        assert(bigint.biguint.from_le_bytes(hex_bytes(f[3])) == m)
+        assert(bigint.from_signed_be_bytes(hex_bytes(f[4])) == x)
+        assert(bigint.from_signed_le_bytes(hex_bytes(f[5])) == x)
+        // Padding adds high zero bytes only.
+        let wide = result.unwrap(bigint.biguint.to_be_bytes_padded(m, list.len(be) + 3))
+        assert(bigint.biguint.from_be_bytes(wide) == m)
+        assert(list.len(wide) == list.len(be) + 3)
+    }
+}
+
+// Gibbons's spigot on the in-place word operations, the pidigits hot path.
+// It tracks w = 3q + r, which stays nonnegative, so the state is unsigned
+// and each digit is one division whose remainder is the next 10w.
+fn pi_digits(n: u64) -> String {
+    let mut q = bigint.biguint.one()
+    let mut w = bigint.biguint.from_u32(3)
+    let mut t = bigint.biguint.one()
+    let mut k = 0u32
+    let mut out = string.new()
+    let mut count = 0u64
+    while count < n {
+        k += 1
+        let k2 = 2 * k + 1
+        bigint.biguint.mul_u32_assign(mut w, k2)
+        bigint.biguint.add_mul_u32_assign(mut w, q, k - 1)
+        bigint.biguint.mul_u32_assign(mut q, k)
+        bigint.biguint.mul_u32_assign(mut t, k2)
+        let (d, rem) = result.unwrap(bigint.biguint.div_rem(w, t))
+        let mut slack = clone(rem)
+        bigint.biguint.add_assign(mut slack, q)
+        if bigint.biguint.cmp(slack, t) != Less {
+            continue
+        }
+        let digit: u32 = int.narrow(result.unwrap(bigint.biguint.to_u64(d)))
+        string.push(mut out, "\(digit)")
+        w = rem
+        bigint.biguint.mul_u32_assign(mut w, 10)
+        bigint.biguint.mul_u32_assign(mut q, 10)
+        count += 1
+    }
+    out
+}
+
+@test
+fn pidigits_spigot_matches_python() {
+    let lines = split(vectors.pi(), b'\n')
+    let f = split(lines[0], b' ')
+    assert(pi_digits(1000) == f[2])
+}

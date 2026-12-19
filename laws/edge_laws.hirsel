@@ -1,0 +1,112 @@
+// Refusals, canonical forms and bounds, each with a hand-derived expectation.
+
+fn u(s: String) -> bigint.biguint.BigUint {
+    result.unwrap(bigint.biguint.from_decimal(s))
+}
+
+fn i(s: String) -> bigint.BigInt {
+    result.unwrap(bigint.from_decimal(s))
+}
+
+@test
+fn zero_is_never_negative() {
+    let z = bigint.zero()
+    assert(i("-0") == z)
+    assert(bigint.neg(z) == z)
+    assert(bigint.sub(i("5"), i("5")) == z)
+    assert(bigint.mul(i("-7"), z) == z)
+    assert(bigint.rem(i("-6"), i("3")) == Ok(bigint.zero()))
+    assert(bigint.div_rem_floor(i("-6"), i("3")) == Ok((i("-2"), bigint.zero())))
+    assert(bigint.shr(i("-1"), 1000) == i("-1"))
+    assert(bigint.to_decimal(i("-0")) == "0")
+    assert(bigint.sign(z) == Zero)
+    assert(bigint.sign(i("-3")) == Negative)
+    assert(!bigint.is_negative(bigint.from_signed_be_bytes([0u8, 0])))
+    assert(bigint.to_signed_be_bytes(z) == [0u8])
+    assert(bigint.biguint.to_be_bytes(bigint.biguint.zero()) == [])
+}
+
+@test
+fn refusals() {
+    let five = u("5")
+    assert(bigint.biguint.sub(u("3"), five) == Error(Underflow))
+    let mut three = u("3")
+    assert(bigint.biguint.sub_assign(mut three, five) == Error(Underflow))
+    assert(three == u("3"))
+    assert(bigint.biguint.sub_u64(u("3"), 4) == Error(Underflow))
+    assert(bigint.biguint.div_rem(five, bigint.biguint.zero()) == Error(DivisionByZero))
+    assert(bigint.biguint.rem(five, bigint.biguint.zero()) == Error(DivisionByZero))
+    assert(bigint.biguint.div_rem_u32(five, 0) == Error(DivisionByZero))
+    assert(bigint.biguint.div_rem_u64(five, 0) == Error(DivisionByZero))
+    assert(bigint.biguint.rem_u32(five, 0) == Error(DivisionByZero))
+    assert(bigint.div_rem(i("5"), bigint.zero()) == Error(DivisionByZero))
+    assert(bigint.to_biguint(i("-1")) == Error(Underflow))
+    // a - b*m that goes negative only after the last limb leaves a unchanged:
+    // a = 5*2^32 + 7 and b = 5*2^32 + 8 have the same length.
+    let mut a = u("21474836487")
+    assert(bigint.biguint.sub_mul_u32_assign(mut a, u("21474836488"), 1) == Error(Underflow))
+    assert(a == u("21474836487"))
+    assert(bigint.biguint.sub_mul_u32_assign(mut a, u("4294967296"), 5) == Ok(()))
+    assert(a == u("7"))
+}
+
+@test
+fn modular_powers_at_the_edges() {
+    let m0 = bigint.biguint.zero()
+    let m1 = bigint.biguint.one()
+    assert(bigint.biguint.mod_pow(u("3"), u("4"), m0) == Error(DivisionByZero))
+    // Every residue modulo 1 is 0, even x^0.
+    assert(bigint.biguint.mod_pow(u("3"), u("0"), m1) == Ok(bigint.biguint.zero()))
+    assert(bigint.biguint.mod_pow(u("0"), u("0"), u("7")) == Ok(bigint.biguint.one()))
+    // (-2)^3 = -8, which is 2 modulo 5.
+    assert(bigint.mod_pow(i("-2"), u("3"), u("5")) == Ok(u("2")))
+    assert(bigint.mod_pow(i("-5"), u("3"), u("5")) == Ok(bigint.biguint.zero()))
+}
+
+@test
+fn conversions_at_their_bounds() {
+    assert(bigint.biguint.to_u64(u("18446744073709551615")) == Ok(18446744073709551615))
+    assert(bigint.biguint.to_u64(u("18446744073709551616")) == Error(Overflow))
+    assert(bigint.to_i64(i("-9223372036854775808")) == Ok(int.I64_MIN))
+    assert(bigint.to_i64(i("-9223372036854775809")) == Error(Overflow))
+    assert(bigint.to_i64(i("9223372036854775807")) == Ok(int.I64_MAX))
+    assert(bigint.to_i64(i("9223372036854775808")) == Error(Overflow))
+    assert(bigint.from_i64(int.I64_MIN) == i("-9223372036854775808"))
+    assert(bigint.to_u64(i("-1")) == Error(Overflow))
+    assert(bigint.biguint.to_be_bytes_padded(u("65536"), 2) == Error(Overflow))
+    assert(bigint.biguint.to_le_bytes_padded(u("65535"), 2) == Ok([255u8, 255]))
+    let limbs: List[u32] = [7, 0, 0]
+    assert(bigint.biguint.from_limbs(limbs) == u("7"))
+    assert(bigint.biguint.limb_count(bigint.biguint.from_limbs(limbs)) == 1)
+}
+
+@test
+fn text_grammar() {
+    for bad in ["", "+", "-", " 1", "1 ", "1_000", "0x10", "--1", "+-1", "١"] {
+        assert(bigint.from_decimal(bad) == Error(Invalid))
+    }
+    assert(bigint.biguint.from_decimal("+1") == Error(Invalid))
+    assert(bigint.biguint.from_decimal("-1") == Error(Invalid))
+    assert(bigint.biguint.from_hex("fg") == Error(Invalid))
+    assert(bigint.biguint.from_str_radix("2", 2) == Error(Invalid))
+    assert(bigint.biguint.from_str_radix("1", 1) == Error(InvalidRadix))
+    assert(bigint.biguint.from_str_radix("1", 37) == Error(InvalidRadix))
+    assert(bigint.to_str_radix(i("1"), 0) == Error(InvalidRadix))
+    assert(bigint.from_decimal("+0042") == Ok(i("42")))
+    assert(bigint.biguint.from_hex("00000000000000000000000ff") == Ok(u("255")))
+    assert(bigint.biguint.to_str_radix(u("35"), 36) == Ok("z"))
+}
+
+@test
+fn growth_limits_refuse_before_allocating() {
+    let two = u("2")
+    assert(bigint.biguint.shl(two, bigint.MAX_BITS) == Error(TooLarge))
+    assert(bigint.biguint.shl(two, int.U64_MAX) == Error(TooLarge))
+    assert(bigint.biguint.pow(two, bigint.MAX_BITS) == Error(TooLarge))
+    assert(bigint.biguint.pow(u("3"), int.U64_MAX) == Error(TooLarge))
+    assert(bigint.shl(i("-1"), int.U64_MAX) == Error(TooLarge))
+    // Zero and one never grow.
+    assert(bigint.biguint.shl(bigint.biguint.zero(), int.U64_MAX) == Ok(bigint.biguint.zero()))
+    assert(bigint.biguint.pow(bigint.biguint.one(), int.U64_MAX) == Ok(bigint.biguint.one()))
+    assert(bigint.biguint.pow(bigint.biguint.zero(), 0) == Ok(bigint.biguint.one()))
+}

@@ -1,0 +1,605 @@
+/// An unsigned integer of any size. The limbs are little-endian base 2^32
+/// with no zero top limb, so zero has no limbs and equal numbers are equal
+/// values.
+pub opaque type BigUint: key + send {
+    limbs: List[u32]
+}
+
+pkg fn of(take l: List[u32]) -> BigUint {
+    BigUint(limbs: l)
+}
+
+pkg fn limbs_of(a: BigUint) -> View[List[u32]] in a {
+    view a.limbs
+}
+
+/// Zero.
+pub fn zero() -> BigUint {
+    BigUint(limbs: list.new())
+}
+
+/// One.
+pub fn one() -> BigUint {
+    from_u32(1)
+}
+
+pub fn from_u32(x: u32) -> BigUint {
+    let mut l: List[u32] = list.with_capacity(1)
+    if x != 0 {
+        list.push(mut l, x)
+    }
+    BigUint(limbs: l)
+}
+
+pub fn from_u64(x: u64) -> BigUint {
+    BigUint(limbs: limbs.from_u64(x))
+}
+
+/// Refuses values above 2^64 - 1 with Overflow.
+pub fn to_u64(a: BigUint) -> Result[u64, bigint.Error] {
+    let Some(x) = limbs.to_u64(a.limbs) else {
+        return Error(Overflow)
+    }
+    Ok(x)
+}
+
+/// Builds a number from little-endian base-2^32 limbs; zero top limbs are dropped.
+pub fn from_limbs(l: List[u32]) -> BigUint {
+    let mut out = limbs.dup(l)
+    limbs.normalize(mut out)
+    BigUint(limbs: out)
+}
+
+/// The little-endian base-2^32 limbs, with no zero top limb.
+pub fn to_limbs(a: BigUint) -> List[u32] {
+    limbs.dup(a.limbs)
+}
+
+/// The number of base-2^32 limbs, 0 for zero.
+pub fn limb_count(a: BigUint) -> u64 {
+    list.len(a.limbs)
+}
+
+pub fn is_zero(a: BigUint) -> bool {
+    list.len(a.limbs) == 0
+}
+
+pub fn is_one(a: BigUint) -> bool {
+    list.len(a.limbs) == 1 && a.limbs[0] == 1
+}
+
+pub fn is_even(a: BigUint) -> bool {
+    list.len(a.limbs) == 0 || a.limbs[0] & 1 == 0
+}
+
+/// Numeric order.
+pub fn cmp(a: BigUint, b: BigUint) -> Order {
+    limbs.cmp(a.limbs, b.limbs)
+}
+
+pub fn cmp_u64(a: BigUint, x: u64) -> Order {
+    let Some(v) = limbs.to_u64(a.limbs) else {
+        return Greater
+    }
+    order.compare(v, x)
+}
+
+pub fn min(a: BigUint, b: BigUint) -> BigUint {
+    if limbs.cmp(a.limbs, b.limbs) == Greater {
+        clone(b)
+    } else {
+        clone(a)
+    }
+}
+
+pub fn max(a: BigUint, b: BigUint) -> BigUint {
+    if limbs.cmp(a.limbs, b.limbs) == Less {
+        clone(b)
+    } else {
+        clone(a)
+    }
+}
+
+// ---- Arithmetic ----
+
+pub fn add(a: BigUint, b: BigUint) -> BigUint {
+    BigUint(limbs: limbs.add(a.limbs, b.limbs))
+}
+
+/// a += b without a fresh allocation when a has room.
+pub fn add_assign(mut a: BigUint, b: BigUint) {
+    limbs.add_at(mut a.limbs, 0, b.limbs)
+}
+
+/// a - b, or Underflow when b > a.
+pub fn sub(a: BigUint, b: BigUint) -> Result[BigUint, bigint.Error] {
+    if limbs.cmp(a.limbs, b.limbs) == Less {
+        return Error(Underflow)
+    }
+    Ok(BigUint(limbs: limbs.sub(a.limbs, b.limbs)))
+}
+
+/// a -= b, or Underflow with a unchanged when b > a.
+pub fn sub_assign(mut a: BigUint, b: BigUint) -> Result[(), bigint.Error] {
+    if limbs.cmp(a.limbs, b.limbs) == Less {
+        return Error(Underflow)
+    }
+    limbs.sub_at(mut a.limbs, 0, b.limbs)
+    limbs.normalize(mut a.limbs)
+    Ok(())
+}
+
+/// |a - b|.
+pub fn abs_diff(a: BigUint, b: BigUint) -> BigUint {
+    if limbs.cmp(a.limbs, b.limbs) == Less {
+        BigUint(limbs: limbs.sub(b.limbs, a.limbs))
+    } else {
+        BigUint(limbs: limbs.sub(a.limbs, b.limbs))
+    }
+}
+
+/// a * b: schoolbook below 40 limbs per factor, Karatsuba above.
+pub fn mul(a: BigUint, b: BigUint) -> BigUint {
+    BigUint(limbs: limbs.mul(a.limbs, b.limbs))
+}
+
+pub fn mul_assign(mut a: BigUint, b: BigUint) {
+    let product = limbs.mul(a.limbs, b.limbs)
+    a.limbs = product
+}
+
+pub fn square(a: BigUint) -> BigUint {
+    BigUint(limbs: limbs.mul(a.limbs, a.limbs))
+}
+
+/// (a / b, a % b), or DivisionByZero. Multi-limb divisors use Knuth's
+/// Algorithm D; one-limb divisors use a single pass of word division.
+pub fn div_rem(a: BigUint, b: BigUint) -> Result[(BigUint, BigUint), bigint.Error] {
+    if list.len(b.limbs) == 0 {
+        return Error(DivisionByZero)
+    }
+    let (q, r) = limbs.div_rem(a.limbs, b.limbs)
+    Ok((BigUint(limbs: q), BigUint(limbs: r)))
+}
+
+pub fn div(a: BigUint, b: BigUint) -> Result[BigUint, bigint.Error] {
+    let (q, _) = div_rem(a, b)?
+    Ok(q)
+}
+
+pub fn rem(a: BigUint, b: BigUint) -> Result[BigUint, bigint.Error] {
+    if list.len(b.limbs) == 0 {
+        return Error(DivisionByZero)
+    }
+    Ok(BigUint(limbs: limbs.rem(a.limbs, b.limbs)))
+}
+
+// ---- Word operands ----
+
+pub fn add_u32(a: BigUint, x: u32) -> BigUint {
+    let mut out = clone(a)
+    add_u32_assign(mut out, x)
+    out
+}
+
+pub fn add_u32_assign(mut a: BigUint, x: u32) {
+    limbs.mul_add_small(mut a.limbs, 1, x)
+}
+
+pub fn add_u64(a: BigUint, x: u64) -> BigUint {
+    let mut out = clone(a)
+    add_u64_assign(mut out, x)
+    out
+}
+
+pub fn add_u64_assign(mut a: BigUint, x: u64) {
+    limbs.mul_add_word(mut a.limbs, 1, x)
+}
+
+/// a - x, or Underflow when x > a.
+pub fn sub_u64(a: BigUint, x: u64) -> Result[BigUint, bigint.Error] {
+    let mut out = clone(a)
+    sub_u64_assign(mut out, x)?
+    Ok(out)
+}
+
+pub fn sub_u64_assign(mut a: BigUint, x: u64) -> Result[(), bigint.Error] {
+    let b = limbs.from_u64(x)
+    if limbs.cmp(a.limbs, b) == Less {
+        return Error(Underflow)
+    }
+    limbs.sub_at(mut a.limbs, 0, b)
+    limbs.normalize(mut a.limbs)
+    Ok(())
+}
+
+pub fn mul_u32(a: BigUint, m: u32) -> BigUint {
+    let mut out = clone(a)
+    limbs.mul_add_small(mut out.limbs, m, 0)
+    out
+}
+
+pub fn mul_u32_assign(mut a: BigUint, m: u32) {
+    limbs.mul_add_small(mut a.limbs, m, 0)
+}
+
+pub fn mul_u64(a: BigUint, m: u64) -> BigUint {
+    let mut out = clone(a)
+    limbs.mul_add_word(mut out.limbs, m, 0)
+    out
+}
+
+pub fn mul_u64_assign(mut a: BigUint, m: u64) {
+    limbs.mul_add_word(mut a.limbs, m, 0)
+}
+
+/// a * m + c in one pass.
+pub fn mul_add_u32(a: BigUint, m: u32, c: u32) -> BigUint {
+    let mut out = clone(a)
+    limbs.mul_add_small(mut out.limbs, m, c)
+    out
+}
+
+/// a = a * m + c in one pass, in place.
+pub fn mul_add_u32_assign(mut a: BigUint, m: u32, c: u32) {
+    limbs.mul_add_small(mut a.limbs, m, c)
+}
+
+pub fn mul_add_u64(a: BigUint, m: u64, c: u64) -> BigUint {
+    let mut out = clone(a)
+    limbs.mul_add_word(mut out.limbs, m, c)
+    out
+}
+
+pub fn mul_add_u64_assign(mut a: BigUint, m: u64, c: u64) {
+    limbs.mul_add_word(mut a.limbs, m, c)
+}
+
+/// a += b * m in one pass, in place (GMP's addmul_1).
+pub fn add_mul_u32_assign(mut a: BigUint, b: BigUint, m: u32) {
+    limbs.add_mul_small(mut a.limbs, b.limbs, m)
+}
+
+/// a -= b * m in one pass, in place (GMP's submul_1), or Underflow with a
+/// unchanged.
+pub fn sub_mul_u32_assign(mut a: BigUint, b: BigUint, m: u32) -> Result[(), bigint.Error] {
+    if limbs.sub_mul_small(mut a.limbs, b.limbs, m) {
+        Ok(())
+    } else {
+        Error(Underflow)
+    }
+}
+
+/// (a / d, a % d) in one pass, or DivisionByZero.
+pub fn div_rem_u32(a: BigUint, d: u32) -> Result[(BigUint, u32), bigint.Error] {
+    let mut q = clone(a)
+    let r = div_rem_u32_assign(mut q, d)?
+    Ok((q, r))
+}
+
+/// a = a / d in place, returning a % d, or DivisionByZero with a unchanged.
+pub fn div_rem_u32_assign(mut a: BigUint, d: u32) -> Result[u32, bigint.Error] {
+    if d == 0 {
+        return Error(DivisionByZero)
+    }
+    Ok(limbs.div_rem_small(mut a.limbs, d))
+}
+
+/// a % d without building the quotient, or DivisionByZero.
+pub fn rem_u32(a: BigUint, d: u32) -> Result[u32, bigint.Error] {
+    if d == 0 {
+        return Error(DivisionByZero)
+    }
+    Ok(limbs.rem_small(a.limbs, d))
+}
+
+pub fn div_rem_u64(a: BigUint, d: u64) -> Result[(BigUint, u64), bigint.Error] {
+    let mut q = clone(a)
+    let r = div_rem_u64_assign(mut q, d)?
+    Ok((q, r))
+}
+
+pub fn div_rem_u64_assign(mut a: BigUint, d: u64) -> Result[u64, bigint.Error] {
+    if d == 0 {
+        return Error(DivisionByZero)
+    }
+    if d >> 32 == 0 {
+        let r = limbs.div_rem_small(mut a.limbs, int.narrow(d))
+        return Ok(int.widen(r))
+    }
+    let (q, r) = limbs.div_rem(a.limbs, limbs.from_u64(d))
+    a.limbs = q
+    Ok(option.unwrap(limbs.to_u64(r)))
+}
+
+// ---- Bits ----
+
+/// The number of significant bits, 0 for zero.
+pub fn bit_len(a: BigUint) -> u64 {
+    limbs.bit_len(a.limbs)
+}
+
+/// Bit i, counting from the least significant bit 0.
+pub fn bit(a: BigUint, i: u64) -> bool {
+    limbs.bit(a.limbs, i)
+}
+
+/// The number of trailing zero bits, or None for zero.
+pub fn trailing_zeros(a: BigUint) -> Option[u64] {
+    limbs.trailing_zeros(a.limbs)
+}
+
+pub fn count_ones(a: BigUint) -> u64 {
+    let mut n = 0u64
+    for x in a.limbs {
+        n += int.widen(int.count_ones(x))
+    }
+    n
+}
+
+/// a * 2^n, or TooLarge when the result would exceed bigint.MAX_BITS bits.
+pub fn shl(a: BigUint, n: u64) -> Result[BigUint, bigint.Error] {
+    let bits = limbs.bit_len(a.limbs)
+    if bits != 0 && (n > bigint.MAX_BITS || bits + n > bigint.MAX_BITS) {
+        return Error(TooLarge)
+    }
+    Ok(BigUint(limbs: limbs.shl(a.limbs, n)))
+}
+
+/// floor(a / 2^n).
+pub fn shr(a: BigUint, n: u64) -> BigUint {
+    BigUint(limbs: limbs.shr(a.limbs, n))
+}
+
+pub fn bitand(a: BigUint, b: BigUint) -> BigUint {
+    let n = if list.len(a.limbs) < list.len(b.limbs) {
+        list.len(a.limbs)
+    } else {
+        list.len(b.limbs)
+    }
+    let mut out: List[u32] = list.with_capacity(n)
+    for i in 0u64 .. n {
+        list.push(mut out, a.limbs[i] & b.limbs[i])
+    }
+    limbs.normalize(mut out)
+    BigUint(limbs: out)
+}
+
+pub fn bitor(a: BigUint, b: BigUint) -> BigUint {
+    if list.len(a.limbs) < list.len(b.limbs) {
+        return bitor(b, a)
+    }
+    let mut out = limbs.dup(a.limbs)
+    for i in 0u64 .. list.len(b.limbs) {
+        out[i] = out[i] | b.limbs[i]
+    }
+    BigUint(limbs: out)
+}
+
+pub fn bitxor(a: BigUint, b: BigUint) -> BigUint {
+    if list.len(a.limbs) < list.len(b.limbs) {
+        return bitxor(b, a)
+    }
+    let mut out = limbs.dup(a.limbs)
+    for i in 0u64 .. list.len(b.limbs) {
+        out[i] = out[i] ^ b.limbs[i]
+    }
+    limbs.normalize(mut out)
+    BigUint(limbs: out)
+}
+
+// ---- Number theory ----
+
+/// a^e by square-and-multiply, or TooLarge when the result would exceed
+/// bigint.MAX_BITS bits. 0^0 is 1.
+pub fn pow(a: BigUint, e: u64) -> Result[BigUint, bigint.Error] {
+    if e == 0 {
+        return Ok(one())
+    }
+    let bits = limbs.bit_len(a.limbs)
+    if bits <= 1 {
+        return Ok(clone(a))
+    }
+    // a^e has more than (bits - 1) * e bits.
+    let Some(low) = int.checked_mul(bits - 1, e) else {
+        return Error(TooLarge)
+    }
+    if low >= bigint.MAX_BITS {
+        return Error(TooLarge)
+    }
+    let mut result: List[u32] = limbs.from_u64(1)
+    let mut base = limbs.dup(a.limbs)
+    let mut rest = e
+    while true {
+        if rest & 1 != 0 {
+            result = limbs.mul(result, base)
+        }
+        rest = rest >> 1
+        if rest == 0 {
+            break
+        }
+        base = limbs.mul(base, base)
+    }
+    if limbs.bit_len(result) > bigint.MAX_BITS {
+        return Error(TooLarge)
+    }
+    Ok(BigUint(limbs: result))
+}
+
+/// base^exp mod m by left-to-right square-and-multiply, or DivisionByZero
+/// when m is zero. Any power modulo 1 is 0.
+pub fn mod_pow(base: BigUint, exp: BigUint, m: BigUint) -> Result[BigUint, bigint.Error] {
+    if list.len(m.limbs) == 0 {
+        return Error(DivisionByZero)
+    }
+    if is_one(m) {
+        return Ok(zero())
+    }
+    let b = limbs.rem(base.limbs, m.limbs)
+    let mut result: List[u32] = limbs.from_u64(1)
+    let mut i = limbs.bit_len(exp.limbs)
+    while i > 0 {
+        i -= 1
+        result = limbs.rem(limbs.mul(result, result), m.limbs)
+        if limbs.bit(exp.limbs, i) {
+            result = limbs.rem(limbs.mul(result, b), m.limbs)
+        }
+    }
+    Ok(BigUint(limbs: result))
+}
+
+fn gcd_word(a: u64, b: u64) -> u64 {
+    if a == 0 {
+        return b
+    }
+    if b == 0 {
+        return a
+    }
+    let shift: u64 = int.widen(int.trailing_zeros(a | b))
+    let mut x = a >> int.widen::[u32, u64](int.trailing_zeros(a))
+    let mut y = b
+    while y != 0 {
+        y = y >> int.widen::[u32, u64](int.trailing_zeros(y))
+        if x > y {
+            let t = x
+            x = y
+            y = t
+        }
+        y -= x
+    }
+    x << shift
+}
+
+/// The greatest common divisor; gcd(0, 0) is 0.
+pub fn gcd(a: BigUint, b: BigUint) -> BigUint {
+    let mut x = limbs.dup(a.limbs)
+    let mut y = limbs.dup(b.limbs)
+    while list.len(y) != 0 {
+        if list.len(x) <= 2 && list.len(y) <= 2 {
+            let g = gcd_word(option.unwrap(limbs.to_u64(x)), option.unwrap(limbs.to_u64(y)))
+            return from_u64(g)
+        }
+        let r = limbs.rem(x, y)
+        x = y
+        y = r
+    }
+    BigUint(limbs: x)
+}
+
+/// The least common multiple; 0 when either operand is 0.
+pub fn lcm(a: BigUint, b: BigUint) -> BigUint {
+    if list.len(a.limbs) == 0 || list.len(b.limbs) == 0 {
+        return zero()
+    }
+    let g = gcd(a, b)
+    let (q, _) = limbs.div_rem(a.limbs, g.limbs)
+    BigUint(limbs: limbs.mul(q, b.limbs))
+}
+
+/// floor(sqrt(a)) by Newton's iteration from a power of two above the root.
+pub fn isqrt(a: BigUint) -> BigUint {
+    let bits = limbs.bit_len(a.limbs)
+    if bits == 0 {
+        return zero()
+    }
+    let one_limb: List[u32] = limbs.from_u64(1)
+    let mut x = limbs.shl(one_limb, (bits + 1) / 2)
+    while true {
+        let (q, _) = limbs.div_rem(a.limbs, x)
+        let mut y = limbs.add(x, q)
+        limbs.shr_small_assign(mut y, 1)
+        if limbs.cmp(y, x) != Less {
+            break
+        }
+        x = y
+    }
+    BigUint(limbs: x)
+}
+
+// ---- Text ----
+
+pkg fn check_radix(radix: u32) -> Result[(), bigint.Error] {
+    if radix < 2 || radix > 36 {
+        return Error(InvalidRadix)
+    }
+    Ok(())
+}
+
+/// Parses one or more digits in radix 2 to 36; letters may be either case.
+/// Signs, prefixes, separators and whitespace are Invalid.
+pub fn from_str_radix(s: String, radix: u32) -> Result[BigUint, bigint.Error] {
+    check_radix(radix)?
+    let Some(l) = limbs.parse_radix(string.as_bytes(s), 0, radix) else {
+        return Error(Invalid)
+    }
+    Ok(BigUint(limbs: l))
+}
+
+/// Lowercase digits in radix 2 to 36 with no prefix and no leading zeros.
+pub fn to_str_radix(a: BigUint, radix: u32) -> Result[String, bigint.Error] {
+    check_radix(radix)?
+    let mut out: Bytes = list.new()
+    limbs.push_radix(mut out, a.limbs, radix)
+    Ok(ascii(take out))
+}
+
+pkg fn ascii(take b: Bytes) -> String {
+    match string.from_utf8(take b) {
+        Ok(s) => s,
+        Error(_) => fail("bigint: digits are ASCII"),
+    }
+}
+
+pub fn from_decimal(s: String) -> Result[BigUint, bigint.Error] {
+    from_str_radix(s, 10)
+}
+
+pub fn to_decimal(a: BigUint) -> String {
+    let mut out: Bytes = list.new()
+    limbs.push_radix(mut out, a.limbs, 10)
+    ascii(take out)
+}
+
+pub fn from_hex(s: String) -> Result[BigUint, bigint.Error] {
+    from_str_radix(s, 16)
+}
+
+pub fn to_hex(a: BigUint) -> String {
+    let mut out: Bytes = list.new()
+    limbs.push_radix(mut out, a.limbs, 16)
+    ascii(take out)
+}
+
+// ---- Bytes ----
+
+pub fn from_be_bytes(b: Bytes) -> BigUint {
+    BigUint(limbs: limbs.from_be_bytes(b))
+}
+
+pub fn from_le_bytes(b: Bytes) -> BigUint {
+    BigUint(limbs: limbs.from_le_bytes(b))
+}
+
+/// The fewest big-endian bytes; zero has none.
+pub fn to_be_bytes(a: BigUint) -> Bytes {
+    limbs.be_bytes(a.limbs, (limbs.bit_len(a.limbs) + 7) / 8)
+}
+
+pub fn to_le_bytes(a: BigUint) -> Bytes {
+    limbs.le_bytes(a.limbs, (limbs.bit_len(a.limbs) + 7) / 8)
+}
+
+/// Exactly len big-endian bytes, zero-padded, or Overflow when a needs more.
+pub fn to_be_bytes_padded(a: BigUint, len: u64) -> Result[Bytes, bigint.Error] {
+    if (limbs.bit_len(a.limbs) + 7) / 8 > len {
+        return Error(Overflow)
+    }
+    Ok(limbs.be_bytes(a.limbs, len))
+}
+
+pub fn to_le_bytes_padded(a: BigUint, len: u64) -> Result[Bytes, bigint.Error] {
+    if (limbs.bit_len(a.limbs) + 7) / 8 > len {
+        return Error(Overflow)
+    }
+    Ok(limbs.le_bytes(a.limbs, len))
+}

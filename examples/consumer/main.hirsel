@@ -1,0 +1,55 @@
+// Runs the pidigits spigot and signed arithmetic through the packed library,
+// as a dependent sees it.
+
+// Gibbons's spigot: q, r and t grow by word multiplies, and each digit is a
+// one-word quotient of two big numbers. Tracking w = 3q + r instead of r
+// keeps every number nonnegative.
+fn pi_digits(n: u64) -> Result[String, bigint.Error] {
+    let mut q = bigint.biguint.one()
+    let mut w = bigint.biguint.from_u32(3)
+    let mut t = bigint.biguint.one()
+    let mut k = 0u32
+    let mut out = string.new()
+    let mut count = 0u64
+    while count < n {
+        k += 1
+        let k2 = 2 * k + 1
+        bigint.biguint.mul_u32_assign(mut w, k2)
+        bigint.biguint.add_mul_u32_assign(mut w, q, k - 1)
+        bigint.biguint.mul_u32_assign(mut q, k)
+        bigint.biguint.mul_u32_assign(mut t, k2)
+        let (d, rem) = bigint.biguint.div_rem(w, t)?
+        let mut slack = clone(rem)
+        bigint.biguint.add_assign(mut slack, q)
+        if bigint.biguint.cmp(slack, t) != Less {
+            continue
+        }
+        let digit: u32 = int.narrow(bigint.biguint.to_u64(d)?)
+        string.push(mut out, "\(digit)")
+        w = rem
+        bigint.biguint.mul_u32_assign(mut w, 10)
+        bigint.biguint.mul_u32_assign(mut q, 10)
+        count += 1
+    }
+    Ok(out)
+}
+
+pub fn main() -> Result[(), Exit] {
+    let Ok(pi) = pi_digits(60) else {
+        return Error(Exit(status: 1))
+    }
+    if pi != "314159265358979323846264338327950288419716939937510582097494" {
+        return Error(Exit(status: 2))
+    }
+    // (-2^127) mod 1000000007 in floor semantics, from Python.
+    let Ok(x) = bigint.shl(bigint.from_i64(-1), 127) else {
+        return Error(Exit(status: 3))
+    }
+    let Ok(r) = bigint.mod_floor(x, bigint.from_u64(1000000007)) else {
+        return Error(Exit(status: 4))
+    }
+    if bigint.to_decimal(r) != "360183865" {
+        return Error(Exit(status: 5))
+    }
+    Ok(())
+}

@@ -1,0 +1,871 @@
+// Kernels over little-endian base-2^32 magnitudes. A normalized magnitude has
+// no zero top limb, and zero is the empty list. Every product of two limbs plus
+// two more limbs fits in a u64, so the kernels need no wide intrinsics.
+
+pkg const BASE: u64 = 4294967296
+
+pkg const MASK: u64 = 4294967295
+
+/// Both factors at or above this many limbs multiply by Karatsuba.
+pkg const KARATSUBA: u64 = 40
+
+pkg fn normalize(mut a: List[u32]) {
+    let mut n = list.len(a)
+    while n > 0 && a[n - 1] == 0 {
+        n -= 1
+    }
+    list.truncate(mut a, n)
+}
+
+// Length without zero top limbs.
+pkg fn significant(a: List[u32]) -> u64 {
+    let mut n = list.len(a)
+    while n > 0 && a[n - 1] == 0 {
+        n -= 1
+    }
+    n
+}
+
+pkg fn dup(a: List[u32]) -> List[u32] {
+    let mut out: List[u32] = list.with_capacity(list.len(a) + 1)
+    list.append(mut out, a)
+    out
+}
+
+pkg fn from_u64(x: u64) -> List[u32] {
+    let mut out: List[u32] = list.with_capacity(2)
+    if x != 0 {
+        list.push(mut out, int.truncate(x))
+        if x >> 32 != 0 {
+            list.push(mut out, int.narrow(x >> 32))
+        }
+    }
+    out
+}
+
+pkg fn to_u64(a: List[u32]) -> Option[u64] {
+    let n = list.len(a)
+    if n > 2 {
+        return None
+    }
+    let mut x = 0u64
+    if n > 1 {
+        let hi: u64 = int.widen(a[1])
+        x = hi << 32
+    }
+    if n > 0 {
+        let lo: u64 = int.widen(a[0])
+        x |= lo
+    }
+    Some(x)
+}
+
+pkg fn cmp(a: List[u32], b: List[u32]) -> Order {
+    let n = list.len(a)
+    let m = list.len(b)
+    if n != m {
+        return if n < m {
+            Less
+        } else {
+            Greater
+        }
+    }
+    let mut i = n
+    while i > 0 {
+        i -= 1
+        if a[i] != b[i] {
+            return if a[i] < b[i] {
+                Less
+            } else {
+                Greater
+            }
+        }
+    }
+    Equal
+}
+
+// a += b * 2^(32 * off). Grows a to hold the sum; b may carry zero top limbs.
+pkg fn add_at(mut a: List[u32], off: u64, b: List[u32]) {
+    let bn = significant(b)
+    if bn == 0 {
+        return
+    }
+    let need = off + bn
+    let have = list.len(a)
+    if have < need {
+        list.fill(mut a, need - have, 0)
+    }
+    let mut carry = 0u64
+    for i in 0u64 .. bn {
+        let s: u64 = int.widen(a[off + i]) + int.widen(b[i]) + carry
+        a[off + i] = int.truncate(s)
+        carry = s >> 32
+    }
+    let n = list.len(a)
+    let mut i = need
+    while carry != 0 {
+        if i == n {
+            list.push(mut a, 1)
+            return
+        }
+        let s: u64 = int.widen(a[i]) + 1
+        a[i] = int.truncate(s)
+        carry = s >> 32
+        i += 1
+    }
+}
+
+// a -= b * 2^(32 * off) when the difference is not negative. Leaves zero top
+// limbs for the caller to normalize.
+pkg fn sub_at(mut a: List[u32], off: u64, b: List[u32]) {
+    let bn = significant(b)
+    let mut borrow = 0u64
+    for i in 0u64 .. bn {
+        let x: u64 = int.widen(a[off + i])
+        let y: u64 = int.widen(b[i])
+        let d = int.wrapping_sub(int.wrapping_sub(x, y), borrow)
+        a[off + i] = int.truncate(d)
+        borrow = d >> 63
+    }
+    let mut i = off + bn
+    while borrow != 0 {
+        let x = a[i]
+        a[i] = int.wrapping_sub(x, 1)
+        if x != 0 {
+            borrow = 0
+        }
+        i += 1
+    }
+}
+
+pkg fn add(a: List[u32], b: List[u32]) -> List[u32] {
+    if list.len(a) < list.len(b) {
+        return add(b, a)
+    }
+    let mut out = dup(a)
+    add_at(mut out, 0, b)
+    out
+}
+
+// a - b for a >= b, normalized.
+pkg fn sub(a: List[u32], b: List[u32]) -> List[u32] {
+    let mut out = dup(a)
+    sub_at(mut out, 0, b)
+    normalize(mut out)
+    out
+}
+
+// a = a * m + c.
+pkg fn mul_add_small(mut a: List[u32], m: u32, c: u32) {
+    if m == 0 {
+        list.clear(mut a)
+        if c != 0 {
+            list.push(mut a, c)
+        }
+        return
+    }
+    let mm: u64 = int.widen(m)
+    let mut carry: u64 = int.widen(c)
+    for i in 0u64 .. list.len(a) {
+        let p: u64 = int.widen(a[i]) * mm + carry
+        a[i] = int.truncate(p)
+        carry = p >> 32
+    }
+    if carry != 0 {
+        list.push(mut a, int.narrow(carry))
+    }
+}
+
+// a = a * m + c for 64-bit m and c.
+pkg fn mul_add_word(mut a: List[u32], m: u64, c: u64) {
+    if m >> 32 == 0 && c >> 32 == 0 {
+        mul_add_small(mut a, int.narrow(m), int.narrow(c))
+        return
+    }
+    if m == 0 {
+        list.clear(mut a)
+        list.append(mut a, from_u64(c))
+        return
+    }
+    // a_i * m + carry < 2^96, so the high word of each step stays below 2^32.
+    let mut carry = c
+    for i in 0u64 .. list.len(a) {
+        let (hi, lo) = int.mul_wide(int.widen(a[i]), m)
+        let (low, over) = int.add_carry(lo, carry, false)
+        let high = if over {
+            hi + 1
+        } else {
+            hi
+        }
+        a[i] = int.truncate(low)
+        carry = (low >> 32) | (high << 32)
+    }
+    while carry != 0 {
+        list.push(mut a, int.truncate(carry))
+        carry = carry >> 32
+    }
+}
+
+// a += b * m.
+pkg fn add_mul_small(mut a: List[u32], b: List[u32], m: u32) {
+    let bn = list.len(b)
+    if m == 0 || bn == 0 {
+        return
+    }
+    let have = list.len(a)
+    if have < bn {
+        list.fill(mut a, bn - have, 0)
+    }
+    let mm: u64 = int.widen(m)
+    let mut carry = 0u64
+    for i in 0u64 .. bn {
+        let p: u64 = int.widen(b[i]) * mm + int.widen(a[i]) + carry
+        a[i] = int.truncate(p)
+        carry = p >> 32
+    }
+    let n = list.len(a)
+    let mut i = bn
+    while carry != 0 {
+        if i == n {
+            list.push(mut a, int.narrow(carry))
+            return
+        }
+        let s: u64 = int.widen(a[i]) + carry
+        a[i] = int.truncate(s)
+        carry = s >> 32
+        i += 1
+    }
+}
+
+// a -= b * m. Returns false and leaves a unchanged when the result would be
+// negative.
+pkg fn sub_mul_small(mut a: List[u32], b: List[u32], m: u32) -> bool {
+    let an = list.len(a)
+    let bn = list.len(b)
+    if m == 0 || bn == 0 {
+        return true
+    }
+    if bn > an {
+        return false
+    }
+    let mm: u64 = int.widen(m)
+    let mut carry = 0u64
+    let mut borrow = 0u64
+    for i in 0u64 .. bn {
+        let p: u64 = int.widen(b[i]) * mm + carry
+        carry = p >> 32
+        let x: u64 = int.widen(a[i])
+        let d = int.wrapping_sub(int.wrapping_sub(x, p & MASK), borrow)
+        a[i] = int.truncate(d)
+        borrow = d >> 63
+    }
+    // carry + borrow <= 2^32, so one borrow covers each further limb.
+    let mut owed = carry + borrow
+    let mut i = bn
+    while owed != 0 && i < an {
+        let x: u64 = int.widen(a[i])
+        let d = int.wrapping_sub(x, owed)
+        a[i] = int.truncate(d)
+        owed = d >> 63
+        i += 1
+    }
+    if owed != 0 {
+        // a now holds a - b*m modulo 2^(32*an). Adding b*m back restores it.
+        add_mul_small(mut a, b, m)
+        list.truncate(mut a, an)
+        return false
+    }
+    normalize(mut a)
+    true
+}
+
+// Divides a in place by d != 0 and returns the remainder.
+pkg fn div_rem_small(mut a: List[u32], d: u32) -> u32 {
+    let dd: u64 = int.widen(d)
+    let mut r = 0u64
+    let mut i = list.len(a)
+    while i > 0 {
+        i -= 1
+        let cur: u64 = (r << 32) | int.widen(a[i])
+        let q = cur / dd
+        a[i] = int.truncate(q)
+        r = cur - q * dd
+    }
+    normalize(mut a)
+    int.narrow(r)
+}
+
+pkg fn rem_small(a: List[u32], d: u32) -> u32 {
+    let dd: u64 = int.widen(d)
+    let mut r = 0u64
+    let mut i = list.len(a)
+    while i > 0 {
+        i -= 1
+        let cur: u64 = (r << 32) | int.widen(a[i])
+        r = cur % dd
+    }
+    int.narrow(r)
+}
+
+fn mul_school(a: List[u32], ao: u64, an: u64, b: List[u32], bo: u64, bn: u64) -> List[u32] {
+    let mut out: List[u32] = list.filled(an + bn, 0)
+    for i in 0u64 .. an {
+        let x: u64 = int.widen(a[ao + i])
+        if x == 0 {
+            continue
+        }
+        let mut carry = 0u64
+        for j in 0u64 .. bn {
+            let p: u64 = x * int.widen(b[bo + j]) + int.widen(out[i + j]) + carry
+            out[i + j] = int.truncate(p)
+            carry = p >> 32
+        }
+        out[i + bn] = int.truncate(carry)
+    }
+    out
+}
+
+// Sum of two ranges of a, normalized.
+fn range_sum(a: List[u32], lo: u64, ln: u64, hi: u64, hn: u64) -> List[u32] {
+    let width = if hn > ln {
+        hn
+    } else {
+        ln
+    }
+    let mut out: List[u32] = list.with_capacity(width + 1)
+    for i in 0u64 .. hn {
+        list.push(mut out, a[hi + i])
+    }
+    if ln > hn {
+        list.fill(mut out, ln - hn, 0)
+    }
+    let mut carry = 0u64
+    for i in 0u64 .. ln {
+        let s: u64 = int.widen(out[i]) + int.widen(a[lo + i]) + carry
+        out[i] = int.truncate(s)
+        carry = s >> 32
+    }
+    let mut i = ln
+    while carry != 0 {
+        if i == width {
+            list.push(mut out, 1)
+            carry = 0
+        } else {
+            let s: u64 = int.widen(out[i]) + carry
+            out[i] = int.truncate(s)
+            carry = s >> 32
+            i += 1
+        }
+    }
+    normalize(mut out)
+    out
+}
+
+// The an + bn limb product of two ranges; top limbs may be zero.
+fn mul_range(a: List[u32], ao: u64, an: u64, b: List[u32], bo: u64, bn: u64) -> List[u32] {
+    if an < bn {
+        return mul_range(b, bo, bn, a, ao, an)
+    }
+    if bn < KARATSUBA {
+        return mul_school(a, ao, an, b, bo, bn)
+    }
+    if an >= 2 * bn {
+        // Unbalanced: multiply b by bn-limb chunks of a.
+        let mut out: List[u32] = list.filled(an + bn, 0)
+        let mut off = 0u64
+        while off < an {
+            let len = if an - off < bn {
+                an - off
+            } else {
+                bn
+            }
+            let part = mul_range(a, ao + off, len, b, bo, bn)
+            add_at(mut out, off, part)
+            off += len
+        }
+        return out
+    }
+    // a = a1*B^m + a0, b = b1*B^m + b0, with bn > m so b1 is not empty.
+    let m = an / 2
+    let z0 = mul_range(a, ao, m, b, bo, m)
+    let z2 = mul_range(a, ao + m, an - m, b, bo + m, bn - m)
+    let sa = range_sum(a, ao, m, ao + m, an - m)
+    let sb = range_sum(b, bo, m, bo + m, bn - m)
+    let mut z1 = mul_range(sa, 0, list.len(sa), sb, 0, list.len(sb))
+    sub_at(mut z1, 0, z0)
+    sub_at(mut z1, 0, z2)
+    let mut out: List[u32] = list.filled(an + bn, 0)
+    add_at(mut out, 0, z0)
+    add_at(mut out, 2 * m, z2)
+    add_at(mut out, m, z1)
+    out
+}
+
+pkg fn mul(a: List[u32], b: List[u32]) -> List[u32] {
+    let an = list.len(a)
+    let bn = list.len(b)
+    if an == 0 || bn == 0 {
+        return list.new()
+    }
+    let mut out = mul_range(a, 0, an, b, 0, bn)
+    normalize(mut out)
+    out
+}
+
+// a * 2^n for n < 32 into a list with one spare top limb.
+fn shift_up(a: List[u32], s: u32) -> List[u32] {
+    let n = list.len(a)
+    let mut out: List[u32] = list.with_capacity(n + 1)
+    if s == 0 {
+        list.append(mut out, a)
+        list.push(mut out, 0)
+        return out
+    }
+    let mut carry = 0u32
+    for i in 0u64 .. n {
+        let x = a[i]
+        list.push(mut out, (x << s) | carry)
+        carry = x >> (32 - s)
+    }
+    list.push(mut out, carry)
+    out
+}
+
+// Knuth's Algorithm D for len(v) >= 2 and u >= v, both normalized.
+pkg fn div_rem_long(u: List[u32], v: List[u32]) -> (List[u32], List[u32]) {
+    let n = list.len(v)
+    let m = list.len(u) - n
+    let s = int.leading_zeros(v[n - 1])
+    let mut vn = shift_up(v, s)
+    list.truncate(mut vn, n)
+    let mut un = shift_up(u, s)
+    let mut q: List[u32] = list.filled(m + 1, 0)
+    let top: u64 = int.widen(vn[n - 1])
+    let second: u64 = int.widen(vn[n - 2])
+    let mut k = m + 1
+    while k > 0 {
+        k -= 1
+        let j = k
+        let num: u64 = (int.widen::[u32, u64](un[j + n]) << 32) | int.widen(un[j + n - 1])
+        let mut qhat = num / top
+        let mut rhat = num - qhat * top
+        let next: u64 = int.widen(un[j + n - 2])
+        while qhat >= BASE || qhat * second > ((rhat << 32) | next) {
+            qhat -= 1
+            rhat += top
+            if rhat >= BASE {
+                break
+            }
+        }
+        // Subtract qhat * vn from the window un[j .. j + n].
+        let mut carry = 0u64
+        let mut borrow = 0u64
+        for i in 0u64 .. n {
+            let p: u64 = qhat * int.widen(vn[i]) + carry
+            carry = p >> 32
+            let x: u64 = int.widen(un[i + j])
+            let d = int.wrapping_sub(int.wrapping_sub(x, p & MASK), borrow)
+            un[i + j] = int.truncate(d)
+            borrow = d >> 63
+        }
+        let x: u64 = int.widen(un[j + n])
+        let d = int.wrapping_sub(int.wrapping_sub(x, carry), borrow)
+        un[j + n] = int.truncate(d)
+        if d >> 63 != 0 {
+            // qhat was one too large: add vn back once.
+            qhat -= 1
+            let mut c = 0u64
+            for i in 0u64 .. n {
+                let t: u64 = int.widen(un[i + j]) + int.widen(vn[i]) + c
+                un[i + j] = int.truncate(t)
+                c = t >> 32
+            }
+            un[j + n] = int.wrapping_add(un[j + n], int.truncate(c))
+        }
+        q[j] = int.truncate(qhat)
+    }
+    normalize(mut q)
+    let mut r: List[u32] = list.with_capacity(n)
+    for i in 0u64 .. n {
+        if s == 0 {
+            list.push(mut r, un[i])
+        } else {
+            list.push(mut r, (un[i] >> s) | (un[i + 1] << (32 - s)))
+        }
+    }
+    normalize(mut r)
+    (q, r)
+}
+
+// (u / v, u % v) for normalized u and nonzero normalized v.
+pkg fn div_rem(u: List[u32], v: List[u32]) -> (List[u32], List[u32]) {
+    if cmp(u, v) == Less {
+        return (list.new(), dup(u))
+    }
+    if list.len(v) == 1 {
+        let mut q = dup(u)
+        let r = div_rem_small(mut q, v[0])
+        let rem: List[u32] = from_u64(int.widen(r))
+        return (q, rem)
+    }
+    div_rem_long(u, v)
+}
+
+pkg fn rem(u: List[u32], v: List[u32]) -> List[u32] {
+    if cmp(u, v) == Less {
+        return dup(u)
+    }
+    if list.len(v) == 1 {
+        return from_u64(int.widen(rem_small(u, v[0])))
+    }
+    let (_, r) = div_rem_long(u, v)
+    r
+}
+
+pkg fn bit_len(a: List[u32]) -> u64 {
+    let n = list.len(a)
+    if n == 0 {
+        return 0
+    }
+    let lz: u64 = int.widen(int.leading_zeros(a[n - 1]))
+    32 * n - lz
+}
+
+pkg fn shl(a: List[u32], bits: u64) -> List[u32] {
+    let n = list.len(a)
+    if n == 0 {
+        return list.new()
+    }
+    let whole = bits / 32
+    let s: u32 = int.narrow(bits % 32)
+    let mut out: List[u32] = list.with_capacity(n + whole + 1)
+    list.fill(mut out, whole, 0)
+    if s == 0 {
+        list.append(mut out, a)
+        return out
+    }
+    let mut carry = 0u32
+    for i in 0u64 .. n {
+        let x = a[i]
+        list.push(mut out, (x << s) | carry)
+        carry = x >> (32 - s)
+    }
+    if carry != 0 {
+        list.push(mut out, carry)
+    }
+    out
+}
+
+pkg fn shr(a: List[u32], bits: u64) -> List[u32] {
+    let n = list.len(a)
+    let whole = bits / 32
+    if whole >= n {
+        return list.new()
+    }
+    let s: u32 = int.narrow(bits % 32)
+    let mut out: List[u32] = list.with_capacity(n - whole)
+    for i in whole .. n {
+        let mut x = a[i]
+        if s != 0 {
+            x = x >> s
+            if i + 1 < n {
+                x |= a[i + 1] << (32 - s)
+            }
+        }
+        list.push(mut out, x)
+    }
+    normalize(mut out)
+    out
+}
+
+// Shifts a right in place by fewer than 32 bits.
+pkg fn shr_small_assign(mut a: List[u32], s: u32) {
+    if s == 0 {
+        return
+    }
+    let n = list.len(a)
+    for i in 0u64 .. n {
+        let mut x = a[i] >> s
+        if i + 1 < n {
+            x |= a[i + 1] << (32 - s)
+        }
+        a[i] = x
+    }
+    normalize(mut a)
+}
+
+pkg fn trailing_zeros(a: List[u32]) -> Option[u64] {
+    for i in 0u64 .. list.len(a) {
+        if a[i] != 0 {
+            let tz: u64 = int.widen(int.trailing_zeros(a[i]))
+            return Some(32 * i + tz)
+        }
+    }
+    None
+}
+
+pkg fn bit(a: List[u32], i: u64) -> bool {
+    let limb = i / 32
+    if limb >= list.len(a) {
+        return false
+    }
+    let s: u32 = int.narrow(i % 32)
+    (a[limb] >> s) & 1 != 0
+}
+
+pkg fn is_power_of_two_radix(radix: u32) -> bool {
+    radix & (radix - 1) == 0
+}
+
+// Digits of a chunk and radix^digits: the largest power of radix below 2^32.
+pkg fn chunk(radix: u32) -> (u64, u32) {
+    let r: u64 = int.widen(radix)
+    let mut digits = 0u64
+    let mut power = 1u64
+    while power * r <= MASK {
+        power = power * r
+        digits += 1
+    }
+    (digits, int.narrow(power))
+}
+
+fn digit_char(d: u32) -> u8 {
+    let x: u8 = int.narrow(d)
+    if x < 10 {
+        b'0' + x
+    } else {
+        b'a' + x - 10
+    }
+}
+
+// Appends the radix digits of a nonzero normalized magnitude to out.
+pkg fn push_radix(mut out: Bytes, a: List[u32], radix: u32) {
+    if list.len(a) == 0 {
+        list.push(mut out, b'0')
+        return
+    }
+    if is_power_of_two_radix(radix) {
+        let width: u64 = int.widen(int.trailing_zeros(radix))
+        let count = (bit_len(a) + width - 1) / width
+        let mask: u32 = radix - 1
+        let n = list.len(a)
+        let mut k = count
+        while k > 0 {
+            k -= 1
+            let at = k * width
+            let limb = at / 32
+            let s: u32 = int.narrow(at % 32)
+            let mut v = a[limb] >> s
+            if s != 0 && limb + 1 < n {
+                v |= a[limb + 1] << (32 - s)
+            }
+            list.push(mut out, digit_char(v & mask))
+        }
+        return
+    }
+    let (digits, power) = chunk(radix)
+    let mut rest = dup(a)
+    let mut chunks: List[u32] = list.with_capacity(list.len(a) * 32 / (digits * 3) + 2)
+    while list.len(rest) > 0 {
+        list.push(mut chunks, div_rem_small(mut rest, power))
+    }
+    let mut scratch: Inline[u8, 32] = [0; 32]
+    let mut c = list.len(chunks)
+    let mut first = true
+    while c > 0 {
+        c -= 1
+        let mut x = chunks[c]
+        let mut used = 0u64
+        while x != 0 {
+            scratch[used] = digit_char(x % radix)
+            x = x / radix
+            used += 1
+        }
+        if !first {
+            for _ in used .. digits {
+                list.push(mut out, b'0')
+            }
+        }
+        while used > 0 {
+            used -= 1
+            list.push(mut out, scratch[used])
+        }
+        first = false
+    }
+}
+
+// Parses digits s[start ..] in radix; None for an empty or invalid digit run.
+pkg fn parse_radix(s: Bytes, start: u64, radix: u32) -> Option[List[u32]] {
+    let end = list.len(s)
+    if start >= end {
+        return None
+    }
+    if is_power_of_two_radix(radix) {
+        let width: u32 = int.trailing_zeros(radix)
+        let mut out: List[u32] = list.with_capacity(((end - start) * int.widen(width)) / 32 + 1)
+        let mut acc = 0u64
+        let mut held = 0u32
+        let mut i = end
+        while i > start {
+            i -= 1
+            let Some(d) = int.ascii_digit(s[i], radix) else {
+                return None
+            }
+            let dd: u64 = int.widen(d)
+            acc |= dd << int.widen::[u32, u64](held)
+            held += width
+            if held >= 32 {
+                list.push(mut out, int.truncate(acc))
+                acc = acc >> 32
+                held -= 32
+            }
+        }
+        if acc != 0 {
+            list.push(mut out, int.truncate(acc))
+        }
+        normalize(mut out)
+        return Some(out)
+    }
+    let (digits, power) = chunk(radix)
+    let total = end - start
+    let mut out: List[u32] = list.with_capacity(total / digits + 2)
+    // The first chunk takes the leftover digits so later chunks are full.
+    let mut run = total % digits
+    if run == 0 {
+        run = digits
+    }
+    let mut i = start
+    while i < end {
+        let mut value = 0u32
+        let mut scale = 1u32
+        for k in 0u64 .. run {
+            let Some(d) = int.ascii_digit(s[i + k], radix) else {
+                return None
+            }
+            value = value * radix + int.widen(d)
+            scale = scale * radix
+        }
+        if run != digits {
+            mul_add_small(mut out, scale, value)
+        } else {
+            mul_add_small(mut out, power, value)
+        }
+        i += run
+        run = digits
+    }
+    normalize(mut out)
+    Some(out)
+}
+
+pkg fn from_be_bytes(b: Bytes) -> List[u32] {
+    let n = list.len(b)
+    let mut out: List[u32] = list.with_capacity(n / 4 + 1)
+    let mut limb = 0u32
+    let mut held = 0u32
+    let mut i = n
+    while i > 0 {
+        i -= 1
+        let byte: u32 = int.widen(b[i])
+        limb |= byte << held
+        held += 8
+        if held == 32 {
+            list.push(mut out, limb)
+            limb = 0
+            held = 0
+        }
+    }
+    if held != 0 {
+        list.push(mut out, limb)
+    }
+    normalize(mut out)
+    out
+}
+
+pkg fn from_le_bytes(b: Bytes) -> List[u32] {
+    let n = list.len(b)
+    let mut out: List[u32] = list.with_capacity(n / 4 + 1)
+    let mut limb = 0u32
+    let mut held = 0u32
+    for i in 0u64 .. n {
+        let byte: u32 = int.widen(b[i])
+        limb |= byte << held
+        held += 8
+        if held == 32 {
+            list.push(mut out, limb)
+            limb = 0
+            held = 0
+        }
+    }
+    if held != 0 {
+        list.push(mut out, limb)
+    }
+    normalize(mut out)
+    out
+}
+
+pkg fn byte_at(a: List[u32], i: u64) -> u8 {
+    let limb = i / 4
+    if limb >= list.len(a) {
+        return 0
+    }
+    let s: u32 = int.narrow((i % 4) * 8)
+    int.truncate(a[limb] >> s)
+}
+
+// Little-endian bytes of a, exactly len of them (high bytes beyond a are 0).
+pkg fn le_bytes(a: List[u32], len: u64) -> Bytes {
+    let mut out: Bytes = list.with_capacity(len)
+    for i in 0u64 .. len {
+        list.push(mut out, byte_at(a, i))
+    }
+    out
+}
+
+pkg fn be_bytes(a: List[u32], len: u64) -> Bytes {
+    let mut out: Bytes = list.with_capacity(len)
+    let mut i = len
+    while i > 0 {
+        i -= 1
+        list.push(mut out, byte_at(a, i))
+    }
+    out
+}
+
+// Two's complement of the magnitude a (negated when negative) in n limbs.
+pkg fn twos(a: List[u32], negative: bool, n: u64) -> List[u32] {
+    let mut out: List[u32] = list.with_capacity(n)
+    let an = list.len(a)
+    let mut carry = 1u64
+    for i in 0u64 .. n {
+        let x = if i < an {
+            a[i]
+        } else {
+            0u32
+        }
+        if negative {
+            let s: u64 = int.widen(~x) + carry
+            list.push(mut out, int.truncate(s))
+            carry = s >> 32
+        } else {
+            list.push(mut out, x)
+        }
+    }
+    out
+}
+
+// Sign and normalized magnitude of an n-limb two's complement value.
+pkg fn untwos(mut a: List[u32]) -> bool {
+    let n = list.len(a)
+    if n == 0 || a[n - 1] >> 31 == 0 {
+        normalize(mut a)
+        return false
+    }
+    let mut carry = 1u64
+    for i in 0u64 .. n {
+        let s: u64 = int.widen(~a[i]) + carry
+        a[i] = int.truncate(s)
+        carry = s >> 32
+    }
+    normalize(mut a)
+    true
+}
