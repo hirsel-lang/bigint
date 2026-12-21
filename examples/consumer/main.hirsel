@@ -1,0 +1,84 @@
+// Runs the pidigits spigot and signed arithmetic through the packed library,
+// as a dependent sees it.
+
+// The odd LCM gains a factor p exactly when h is a power of the prime p.
+fn growth(h: u32) -> u32 {
+    let mut p = 3u32
+    while p * p <= h {
+        if h % p == 0 {
+            let mut rest = h / p
+            while rest % p == 0 {
+                rest = rest / p
+            }
+            if rest == 1 {
+                return p
+            }
+            return 1
+        }
+        p += 2
+    }
+    h
+}
+
+// Gibbons's spigot. Tracking w = 3q + r instead of r keeps every number
+// nonnegative, and keeping t at lcm(1, 3, ..., 2k + 1) instead of the odd
+// product keeps the numbers short: the rest of 2k + 1 divides both new
+// numerators exactly. Each digit is a one-word quotient of two big numbers,
+// confirmed against the next multiple.
+fn pi_digits(n: u64) -> Result[String, bigint.Error] {
+    let mut q = bigint.biguint.one()
+    let mut w = bigint.biguint.from_u32(3)
+    let mut t = bigint.biguint.one()
+    let mut k = 0u32
+    let mut scale = 1u32
+    let mut out = string.new()
+    let mut count = 0u64
+    while count < n {
+        k += 1
+        let odd = 2 * k + 1
+        let h = growth(odd)
+        let g = odd / h
+        // (q, w) = (k q, (k - 1) q + odd w) * scale / g and t = h t, where
+        // scale = 10 folds in the previous digit's production.
+        bigint.biguint.mat2_mul_div_exact_u32_assign(
+            mut q,
+            mut w,
+            scale * k,
+            0,
+            scale * (k - 1),
+            scale * odd,
+            g,
+        )?
+        bigint.biguint.mul_u32_assign(mut t, h)
+        scale = 1
+        let digit = bigint.biguint.quotient_u32(w, t)?
+        if bigint.biguint.cmp_sum_mul_u32(w, q, t, digit + 1) != Less {
+            continue
+        }
+        bigint.biguint.sub_mul_u32_assign(mut w, t, digit)?
+        scale = 10
+        string.push(mut out, "\(digit)")
+        count += 1
+    }
+    Ok(out)
+}
+
+pub fn main() -> Result[(), Exit] {
+    let Ok(pi) = pi_digits(60) else {
+        return Error(Exit(status: 1))
+    }
+    if pi != "314159265358979323846264338327950288419716939937510582097494" {
+        return Error(Exit(status: 2))
+    }
+    // (-2^127) mod 1000000007 in floor semantics, from Python.
+    let Ok(x) = bigint.shl(bigint.from_i64(-1), 127) else {
+        return Error(Exit(status: 3))
+    }
+    let Ok(r) = bigint.mod_floor(x, bigint.from_u64(1000000007)) else {
+        return Error(Exit(status: 4))
+    }
+    if bigint.to_decimal(r) != "360183865" {
+        return Error(Exit(status: 5))
+    }
+    Ok(())
+}
