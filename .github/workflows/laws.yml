@@ -17,6 +17,16 @@ jobs:
     uses: hirsel-lang/.github/.github/workflows/package-laws.yml@27f46e447df4de5ff3bb2d15158bbc16a187ea60
     with:
       floors: '{".": 15}'
+      required: |-
+        hirsel.ai/bigint@1/differential_laws/binary_operations_match_python
+        hirsel.ai/bigint@1/differential_laws/bytes_match_python
+        hirsel.ai/bigint@1/differential_laws/exact_division_and_word_quotients_match_python
+        hirsel.ai/bigint@1/differential_laws/long_division_matches_python
+        hirsel.ai/bigint@1/differential_laws/pidigits_spigot_matches_python
+        hirsel.ai/bigint@1/differential_laws/powers_and_roots_match_python
+        hirsel.ai/bigint@1/differential_laws/radix_text_matches_python
+        hirsel.ai/bigint@1/differential_laws/shifts_and_bits_match_python
+        hirsel.ai/bigint@1/differential_laws/word_operations_match_python
 
   consumer:
     name: packed consumer
