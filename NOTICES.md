@@ -18,6 +18,6 @@ includes no third-party code.
 
 ## Test oracle
 
-`tools/generate_vectors.py` computes every expected value in
-`laws/vectors.hirsel` with CPython's built-in `int`. No CPython source is
-included.
+Every expected value in `laws/vectors.hirsel` was computed once with
+CPython's built-in `int` (seed 20261219, generator removed after commit
+67f2578) and is now a frozen transcribed corpus. No CPython source is included.
