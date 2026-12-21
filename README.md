@@ -159,15 +159,12 @@ Python's built-in `int`. Its 2,798 cases cover:
 
 The laws recompute each line and compare the whole line.
 `laws/edge_laws.hirsel` pins the refusals, canonical zero and the growth
-limits. `tools/check-packed` packs the library, runs
-`examples/consumer` against the archive and requires every export the
-consumer reaches to audit pure.
+limits.
 
 ```sh
 python3 tools/generate_vectors.py   # regenerate the corpus
 hirsel fmt --check . && hirsel check . --locked
-hirsel test . --locked && hirsel test . --locked --backend llvm
-tools/check-packed
+hirsel test . --all --frozen -j 2
 ```
 
 ## License
