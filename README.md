@@ -45,8 +45,8 @@ division is one native 64-by-32-bit division.
   `cmp_u64`, `min`, `max`.
 - Arithmetic: `add`, `sub` (refuses with `Underflow`), `abs_diff`, `mul`,
   `square`, `div_rem`, `div` and `rem` (refuse a zero divisor with
-  `DivisionByZero`). Products whose two factors both have at least 40 limbs use
-  Karatsuba, and the schoolbook method handles the rest, including the
+  `DivisionByZero`). Products whose two factors both have at least 96 limbs use
+  Karatsuba, and the schoolbook method handles the rest in 64-bit words, including the
   remaining chunks of unbalanced operands. Multi-limb division is Knuth's
   Algorithm D.
 - In place: `add_assign`, `sub_assign` (leaves `a` unchanged on `Underflow`)

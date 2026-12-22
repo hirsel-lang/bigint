@@ -7,7 +7,10 @@ pkg const BASE: u64 = 4294967296
 pkg const MASK: u64 = 4294967295
 
 /// Both factors at or above this many limbs multiply by Karatsuba.
-pkg const KARATSUBA: u64 = 40
+pkg const KARATSUBA: u64 = 96
+
+// The smaller factor's limbs from which 64-bit products repay packing.
+const WORD_PRODUCT: u64 = 8
 
 pkg fn normalize(mut a: List[u32]) {
     let mut n = list.len(a)
@@ -613,7 +616,7 @@ pkg fn quotient_small(u: List[u32], v: List[u32]) -> Option[u32] {
     int.try_narrow(x)
 }
 
-fn mul_school(a: List[u32], ao: u64, an: u64, b: List[u32], bo: u64, bn: u64) -> List[u32] {
+fn mul_limbs(a: List[u32], ao: u64, an: u64, b: List[u32], bo: u64, bn: u64) -> List[u32] {
     let mut out: List[u32] = list.filled(an + bn, 0)
     for i in 0u64 .. an {
         let x: u64 = int.widen(a[ao + i])
@@ -628,6 +631,62 @@ fn mul_school(a: List[u32], ao: u64, an: u64, b: List[u32], bo: u64, bn: u64) ->
         }
         out[i + bn] = int.truncate(carry)
     }
+    out
+}
+
+// Limbs in pairs as 64-bit words, the last one zero-extended when an is odd.
+fn pack_words(a: List[u32], ao: u64, an: u64) -> List[u64] {
+    let mut out: List[u64] = list.with_capacity(an / 2 + 1)
+    for i in 0u64 .. an / 2 {
+        let lo: u64 = int.widen(a[ao + 2 * i])
+        let hi: u64 = int.widen(a[ao + 2 * i + 1])
+        list.push(mut out, lo | (hi << 32))
+    }
+    if an % 2 == 1 {
+        list.push(mut out, int.widen(a[ao + an - 1]))
+    }
+    out
+}
+
+// Schoolbook product, in 64-bit words once packing them pays.
+fn mul_school(a: List[u32], ao: u64, an: u64, b: List[u32], bo: u64, bn: u64) -> List[u32] {
+    if bn < WORD_PRODUCT {
+        return mul_limbs(a, ao, an, b, bo, bn)
+    }
+    let aw = pack_words(a, ao, an)
+    let bw = pack_words(b, bo, bn)
+    let rows = list.len(aw)
+    let width = list.len(bw)
+    let mut words: List[u64] = list.filled(rows + width, 0)
+    for i in 0u64 .. rows {
+        let x = aw[i]
+        let mut carry = 0u64
+        for j in 0u64 .. width {
+            let (hi, lo) = int.mul_wide(x, bw[j])
+            let sum = int.wrapping_add(lo, words[i + j])
+            let total = int.wrapping_add(sum, carry)
+            words[i + j] = total
+            // x * y + word + carry is below 2^128, so the high word cannot overflow.
+            let first: u64 = if sum < lo {
+                1
+            } else {
+                0
+            }
+            let second: u64 = if total < sum {
+                1
+            } else {
+                0
+            }
+            carry = hi + first + second
+        }
+        words[i + width] = carry
+    }
+    let mut out: List[u32] = list.with_capacity(an + bn + 2)
+    for word in words {
+        list.push(mut out, int.truncate(word))
+        list.push(mut out, int.truncate(word >> 32))
+    }
+    list.truncate(mut out, an + bn)
     out
 }
 

@@ -145,7 +145,7 @@ pub fn abs_diff(a: BigUint, b: BigUint) -> BigUint {
     }
 }
 
-/// a * b: schoolbook below 40 limbs per factor, Karatsuba above.
+/// a * b: schoolbook below 96 limbs per factor, Karatsuba above.
 pub fn mul(a: BigUint, b: BigUint) -> BigUint {
     BigUint(limbs: limbs.mul(a.limbs, b.limbs))
 }

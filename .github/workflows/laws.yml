@@ -16,7 +16,7 @@ jobs:
   laws:
     uses: hirsel-lang/.github/.github/workflows/package-laws.yml@bf44d0a19ff846c0a2dfbd813923d78e57371560
     with:
-      floors: '{".": 15}'
+      floors: '{".": 16}'
       required: |-
         hirsel.ai/bigint@1/differential_laws/binary_operations_match_python
         hirsel.ai/bigint@1/differential_laws/bytes_match_python
@@ -30,6 +30,7 @@ jobs:
         hirsel.ai/bigint@1/edge_laws/conversions_at_their_bounds
         hirsel.ai/bigint@1/edge_laws/growth_limits_refuse_before_allocating
         hirsel.ai/bigint@1/edge_laws/modular_powers_at_the_edges
+        hirsel.ai/bigint@1/edge_laws/products_where_the_kernels_hand_over
         hirsel.ai/bigint@1/edge_laws/refusals
         hirsel.ai/bigint@1/edge_laws/text_grammar
         hirsel.ai/bigint@1/edge_laws/zero_is_never_negative

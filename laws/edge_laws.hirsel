@@ -110,3 +110,48 @@ fn growth_limits_refuse_before_allocating() {
     assert(bigint.biguint.pow(bigint.biguint.one(), int.U64_MAX) == Ok(bigint.biguint.one()))
     assert(bigint.biguint.pow(bigint.biguint.zero(), 0) == Ok(bigint.biguint.one()))
 }
+
+fn patterned(n: u64, salt: u64) -> bigint.biguint.BigUint {
+    let mut s = salt
+    let mut limbs: List[u32] = list.with_capacity(n)
+    for _ in 0u64 .. n {
+        s = (s * 1664525 + 1013904223) % 4294967296
+        list.push(mut limbs, int.narrow((s >> 7) | ((s & 127) << 25)))
+    }
+    bigint.biguint.from_limbs(limbs)
+}
+
+fn power_of_two(limbs: u64) -> bigint.biguint.BigUint {
+    result.unwrap(bigint.biguint.shl(bigint.biguint.one(), 32 * limbs))
+}
+
+fn residue(a: bigint.biguint.BigUint, p: u32) -> u64 {
+    int.widen(result.unwrap(bigint.biguint.rem_u32(a, p)))
+}
+
+/// bug: A lost carry between 64-bit words, or an odd limb misplaced where the kernels hand over.
+/// oracle: (2^m - 1)(2^n - 1) = 2^(m+n) - 2^m - 2^n + 1, which drives every carry to its maximum,
+/// and residues modulo three primes.
+@test
+fn products_where_the_kernels_hand_over() {
+    let sizes: Inline[u64, 16] = [1, 2, 3, 7, 8, 9, 10, 15, 47, 95, 96, 97, 191, 192, 193, 385]
+    for m in sizes {
+        for n in sizes {
+            let high = power_of_two(m)
+            let low = power_of_two(n)
+            let full = bigint.biguint.mul(
+                result.unwrap(bigint.biguint.sub(high, bigint.biguint.one())),
+                result.unwrap(bigint.biguint.sub(low, bigint.biguint.one())),
+            )
+            let restored = bigint.biguint.add(bigint.biguint.add(full, high), low)
+            assert(restored == bigint.biguint.add_u32(power_of_two(m + n), 1))
+            let a = patterned(m, m)
+            let b = patterned(n, n + 1000)
+            let product = bigint.biguint.mul(a, b)
+            for p in [4294967291u32, 4294967279u32, 4294967231u32] {
+                let modulus: u64 = int.widen(p)
+                assert(residue(product, p) == residue(a, p) * residue(b, p) % modulus)
+            }
+        }
+    }
+}
