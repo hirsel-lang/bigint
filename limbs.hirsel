@@ -720,7 +720,8 @@ fn mul_rows(mut out: List[u64], at: u64, a: List[u64], b: List[u64]) noalloc {
         i += 4
     }
     while i < bn {
-        out[at + i + an] = add_row(mut out, at + i, a, b[i])
+        let carry = add_row(mut out, at + i, a, b[i])
+        out[at + i + an] = carry
         i += 1
     }
 }
@@ -836,7 +837,8 @@ fn square_rows(mut out: List[u64], at: u64, a: List[u64]) noalloc {
         i += 4
     }
     while i + 1 < n {
-        out[at + i + n] = add_row(mut out, at + 2 * i + 1, list.slice(a, i + 1, n), a[i])
+        let carry = add_row(mut out, at + 2 * i + 1, list.slice(a, i + 1, n), a[i])
+        out[at + i + n] = carry
         i += 1
     }
     let mut k = at
