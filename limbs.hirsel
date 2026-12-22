@@ -14,8 +14,10 @@ const SQUARE: u64 = 9
 
 const KARATSUBA_SQUARE: u64 = 64
 
-// Factors of at least this many words multiply by transforms.
-const TRANSFORM: u64 = 600
+// From this many words in the shorter factor, transform.plan and rows_cost
+// decide. Transforms win next to a much longer factor from about 80 to 150
+// words, and next to an equal one from about 600.
+const TRANSFORM: u64 = 64
 
 const TRANSFORM_SQUARE: u64 = 750
 
@@ -561,8 +563,11 @@ fn mul_into(mut out: List[u64], at: u64, a: List[u64], b: List[u64]) {
         return
     }
     if bn >= TRANSFORM {
-        transform.product(mut out, at, a, b)
-        return
+        let (shape, cost) = transform.plan(an, bn)
+        if cost < rows_cost(an, bn) {
+            transform.product(mut out, at, a, b, shape)
+            return
+        }
     }
     let half = (an + 1) / 2
     if bn <= half {
@@ -609,6 +614,19 @@ fn mul_into(mut out: List[u64], at: u64, a: List[u64], b: List[u64]) {
     if add_into(mut out, at + half, list.slice(mid, 0, kept)) {
         carry_within(mut out, at + half + kept)
     }
+}
+
+// What an words by bn cost by Karatsuba, bn words at a time, in the units of
+// transform.plan. The scale and the 13 words a row costs beside its products
+// are measured.
+fn rows_cost(an: u64, bn: u64) -> u64 noalloc {
+    let mut n = bn
+    let mut products = 1u64
+    while n >= KARATSUBA {
+        n = (n + 1) / 2
+        products *= 3
+    }
+    products * n * (n + 13) * 4 / 9 * an / bn
 }
 
 // a = b - a modulo 2^(64 * len(a)), where a's words past b's are zero.
@@ -684,7 +702,8 @@ fn square_into(mut out: List[u64], at: u64, a: List[u64]) {
         return
     }
     if n >= TRANSFORM_SQUARE {
-        transform.product(mut out, at, a, list.slice(a, 0, 0))
+        let (shape, _) = transform.plan(n, n)
+        transform.product(mut out, at, a, list.slice(a, 0, 0), shape)
         return
     }
     let half = (n + 1) / 2

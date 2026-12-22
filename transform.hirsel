@@ -322,33 +322,66 @@ fn backward(mut x: List[u64], at: u64, m: u64, j: u64, r: Roots) noalloc {
 
 // How a product is cut: points of bits bits, and a transform modulo x^m - 1
 // that with tail also has the residue modulo x^(m/2) - root 2 for the part of
-// the product above it.
+// the product above it. The longer factor goes chunk words at a time.
 type Shape {
     bits: u64,
     m: u64,
-    tail: u64
+    tail: u64,
+    chunk: u64
 }
 
 fn points(words: u64, bits: u64) -> u64 noalloc {
     (64 * words + bits - 1) / bits
 }
 
-fn shape(an: u64, bn: u64) -> Shape noalloc {
+// The cheapest shape for an words by bn, and its cost in half butterflies.
+pkg fn plan(an: u64, bn: u64) -> (Shape, u64) noalloc {
     // A coefficient sums at most points(bn) products of two points, and must
     // stay below P * Q, which is above 2^123.
     let mut bits = 60u64
     while points(bn, bits) > 1u64 << (123 - 2 * bits) {
         bits -= 1
     }
-    let need = points(an, bits) + points(bn, bits)
+    let short = points(bn, bits)
+    let need = points(an, bits) + short
     let mut m = 4u64
-    while m < need {
+    while m <= short {
         m *= 2
     }
-    if need <= m / 4 * 3 {
-        Shape(bits: bits, m: m / 2, tail: m / 4)
-    } else {
-        Shape(bits: bits, m: m, tail: 0)
+    let mut best = Shape(bits: bits, m: 0, tail: 0, chunk: 0)
+    let mut least = int.U64_MAX
+    let mut tail = 0u64
+    loop {
+        let size = m + tail
+        let whole = need <= size
+        let chunk = if whole {
+            an
+        } else {
+            (size - short) * bits / 64
+        }
+        if chunk > 0 {
+            // One transform for the short factor and two for every chunk, whose
+            // other passes cost as much as three levels of butterflies.
+            let runs = 2 * ((an + chunk - 1) / chunk) + 1
+            let mut halves: u64 = 2 * (66 - int.widen(int.leading_zeros(m)))
+            if tail != 0 {
+                halves += 1
+            }
+            let cost = runs * (size / 2) * halves
+            if cost < least {
+                least = cost
+                best = Shape(bits: bits, m: m, tail: tail, chunk: chunk)
+            }
+        }
+        if whole {
+            return (best, least)
+        }
+        if tail == 0 {
+            tail = m / 2
+        } else {
+            m *= 2
+            tail = 0
+        }
     }
 }
 
@@ -402,8 +435,14 @@ fn transformed(a: List[u64], s: Shape, r: Roots) -> List[u64] {
     x
 }
 
-// The coefficients of a * b modulo p, or of a * a when b is empty.
-fn convolve(a: List[u64], b: List[u64], s: Shape, p: u64) -> List[u64] {
+// One prime's roots, and the transform of the shorter factor, or nothing for a
+// square.
+type Spectrum {
+    r: Roots,
+    y: List[u64]
+}
+
+fn spectrum(b: List[u64], s: Shape, p: u64) -> Spectrum {
     // The tail's roots and their inverses take up the next range of the table.
     let r = roots(
         p,
@@ -413,27 +452,37 @@ fn convolve(a: List[u64], b: List[u64], s: Shape, p: u64) -> List[u64] {
             s.m / 2
         },
     )
+    let y = if list.len(b) == 0 {
+        list.new()
+    } else {
+        transformed(b, s, r)
+    }
+    Spectrum(r: r, y: y)
+}
+
+// The coefficients modulo p of a * b, or of a * a, for b's spectrum.
+fn convolve(a: List[u64], b: Spectrum, s: Shape) -> List[u64] {
+    let p = b.r.field.p
     let twice = 2 * p
-    let mut x = transformed(a, s, r)
-    if list.len(b) == 0 {
+    let mut x = transformed(a, s, b.r)
+    if list.len(b.y) == 0 {
         for k in 0u64 .. list.len(x) {
             let v = fold(x[k], twice)
-            x[k] = fold(montgomery(v, v, r.field), twice)
+            x[k] = fold(montgomery(v, v, b.r.field), twice)
         }
     } else {
-        let y = transformed(b, s, r)
         for k in 0u64 .. list.len(x) {
-            x[k] = montgomery(fold(x[k], twice), fold(y[k], twice), r.field)
+            x[k] = montgomery(fold(x[k], twice), fold(b.y[k], twice), b.r.field)
         }
     }
-    backward(mut x, 0, s.m, 0, r)
+    backward(mut x, 0, s.m, 0, b.r)
     // 2^64 modulo p undoes the Montgomery factor.
-    unscale(mut x, 0, s.m, s.m, r)
+    unscale(mut x, 0, s.m, s.m, b.r)
     if s.tail != 0 {
-        backward(mut x, s.m, s.tail, 2, r)
-        unscale(mut x, s.m, s.tail, s.tail, r)
-        let w = root(r, 1)
-        let half = factor((p + 1) / 2, r.field)
+        backward(mut x, s.m, s.tail, 2, b.r)
+        unscale(mut x, s.m, s.tail, s.tail, b.r)
+        let w = root(b.r, 1)
+        let half = factor((p + 1) / 2, b.r.field)
         for k in 0u64 .. s.tail {
             // both = low + high, and other = low - high.
             let both = x[k]
@@ -458,19 +507,28 @@ fn unscale(mut x: List[u64], at: u64, n: u64, m: u64, r: Roots) noalloc {
     }
 }
 
-// Writes the number with the coefficients u modulo P and v modulo Q over the n
-// words of out from at.
-fn join(mut out: List[u64], at: u64, n: u64, u: List[u64], v: List[u64], bits: u64) noalloc {
+// Adds the number with the coefficients u modulo P and v modulo Q into the n
+// words of out from at and returns the carry out of them.
+fn join(
+    mut out: List[u64],
+    at: u64,
+    n: u64,
+    u: List[u64],
+    v: List[u64],
+    bits: u64,
+) -> bool noalloc {
     let f = field(Q)
     let by = factor(P_INVERSE, f)
     let mut a0 = 0u64
     let mut a1 = 0u64
     let mut a2 = 0u64
-    let mut word = 0u64
+    let mut word = at
+    let end = at + n
     let mut shift = 0u64
+    let mut carry = false
     for k in 0u64 .. list.len(u) {
-        if word >= n {
-            return
+        if word >= end {
+            return carry
         }
         let x = u[k]
         // P is below 2Q, so one step reduces x modulo Q.
@@ -484,7 +542,9 @@ fn join(mut out: List[u64], at: u64, n: u64, u: List[u64], v: List[u64], bits: u
         shift += bits
         if shift >= 64 {
             shift -= 64
-            out[at + word] = s0
+            let (w, over) = int.add_carry(out[word], s0, carry)
+            out[word] = w
+            carry = over
             word += 1
             a0 = s1
             a1 = s2
@@ -496,24 +556,51 @@ fn join(mut out: List[u64], at: u64, n: u64, u: List[u64], v: List[u64], bits: u
         }
     }
     for x in [a0, a1, a2] {
-        if word < n {
-            out[at + word] = x
+        if word < end {
+            let (w, over) = int.add_carry(out[word], x, carry)
+            out[word] = w
+            carry = over
             word += 1
         }
     }
+    carry
 }
 
-// Writes a * b, or a * a when b is empty, over the words of out from at. The
-// longer factor comes first.
-pkg fn product(mut out: List[u64], at: u64, a: List[u64], b: List[u64]) {
+// Adds a * b, or a * a when b is empty, into the words of out from at, which
+// are zero. The longer factor comes first.
+pkg fn product(mut out: List[u64], at: u64, a: List[u64], b: List[u64], s: Shape) {
     let an = list.len(a)
-    let bn = if list.len(b) == 0 {
-        an
-    } else {
-        list.len(b)
+    if s.chunk >= an {
+        let bn = if list.len(b) == 0 {
+            an
+        } else {
+            list.len(b)
+        }
+        let u = convolve(a, spectrum(b, s, P), s)
+        let v = convolve(a, spectrum(b, s, Q), s)
+        let _ = join(mut out, at, an + bn, u, v, s.bits)
+        return
     }
-    let s = shape(an, bn)
-    let u = convolve(a, b, s, P)
-    let v = convolve(a, b, s, Q)
-    join(mut out, at, an + bn, u, v, s.bits)
+    let bn = list.len(b)
+    let first = spectrum(b, s, P)
+    let second = spectrum(b, s, Q)
+    let mut off = 0u64
+    while off < an {
+        let n = if an - off < s.chunk {
+            an - off
+        } else {
+            s.chunk
+        }
+        let part = list.slice(a, off, off + n)
+        // The words past the last chunk's product are still zero.
+        let _ = join(
+            mut out,
+            at + off,
+            n + bn,
+            convolve(part, first, s),
+            convolve(part, second, s),
+            s.bits,
+        )
+        off += n
+    }
 }

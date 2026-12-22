@@ -146,11 +146,13 @@ fn products_where_the_kernels_hand_over() {
     }
     // Transforms, at lengths of a power of two and of three times one, and with
     // the most words that points of 56 and 55 bits can take.
-    let long: Inline[u64, 5] = [1199, 1200, 1600, 3584, 14080]
+    let long: Inline[u64, 5] = [1100, 1200, 1600, 3584, 14080]
     for n in long {
         check_product(n, n)
     }
     check_product(4000, 1201)
+    // A chunk of the longer factor at a time, the last one short.
+    check_product(9001, 361)
 }
 
 fn check_product(m: u64, n: u64) {
