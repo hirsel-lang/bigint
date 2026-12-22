@@ -25,14 +25,16 @@ fn floor_mod(a: String, m: String) -> Result[String, bigint.Error] {
 
 ## Representation
 
-A `BigUint` holds little-endian base-2^32 limbs with no zero top limb, so zero
-has no limbs. A `BigInt` holds a sign and a `BigUint` magnitude, and zero is
+A `BigUint` holds little-endian 64-bit words with no zero top word, so zero has
+no words. A `BigInt` holds a sign and a `BigUint` magnitude, and zero is
 never negative. Both types are opaque, so every value is canonical and `==`
 compares numbers. Use the built-in `clone(x)` to copy one.
 
-Base 2^32 keeps every limb product plus two carries inside a `u64`, so the
-kernels use plain 64-bit multiply and divide. Each quotient digit of long
-division is one native 64-by-32-bit division.
+`from_limbs`, `to_limbs` and `limb_count` speak little-endian base-2^32 limbs
+and convert to and from the words.
+
+Running time depends on the values, not only on their sizes, so do not use the
+package on secrets such as private keys.
 
 ## API
 
@@ -45,10 +47,11 @@ division is one native 64-by-32-bit division.
   `cmp_u64`, `min`, `max`.
 - Arithmetic: `add`, `sub` (refuses with `Underflow`), `abs_diff`, `mul`,
   `square`, `div_rem`, `div` and `rem` (refuse a zero divisor with
-  `DivisionByZero`). Products whose two factors both have at least 96 limbs use
-  Karatsuba, and the schoolbook method handles the rest in 64-bit words, including the
-  remaining chunks of unbalanced operands. Multi-limb division is Knuth's
-  Algorithm D.
+  `DivisionByZero`). Products whose two factors both have at least 32 words use
+  Karatsuba, a chunk at a time when one is longer, and the schoolbook method
+  handles the rest. Division by fewer than 24 words, or for a quotient that short,
+  is Knuth's Algorithm D with a precomputed reciprocal. Longer ones divide
+  recursively by Burnikel and Ziegler's method.
 - In place: `add_assign`, `sub_assign` (leaves `a` unchanged on `Underflow`)
   and `mul_assign`.
 - Word operands, each one pass over the limbs and each with an `_assign`
@@ -91,8 +94,8 @@ division is one native 64-by-32-bit division.
   prefixes, separators and whitespace with `Invalid`, and a radix outside 2
   to 36 with `InvalidRadix`. Output is lowercase with no leading zeros.
   Power-of-two radixes convert bits directly in linear time. Other radixes
-  work in chunks of up to nine decimal digits per 32-bit word, or the
-  equivalent for the radix.
+  work in chunks of 19 decimal digits per word, or the equivalent for the
+  radix, and long numbers split in halves by powers of the radix.
 - Bytes: `from_be_bytes`, `from_le_bytes`, `to_be_bytes` and `to_le_bytes`
   use the fewest bytes, and zero has none. `to_be_bytes_padded(a, len)` and
   `to_le_bytes_padded(a, len)` write exactly `len` bytes, or refuse with
@@ -130,28 +133,28 @@ operands. A small argument can still ask for a huge result. `shl(a, n)` and
 `bigint.MAX_BITS` (2^30 bits, or 128 MiB). A charged allocation beyond the
 caller's byte limit stops the task, as every Hirsel allocation does.
 
-Multiplication is O(n^1.585) above the Karatsuba crossover. Division, gcd,
-`isqrt` and conversion to and from radixes that are not powers of two are
-O(n^2). Bound the length of untrusted digit strings before parsing them.
+Multiplication, division and conversion to and from radixes that are not powers
+of two are O(n^1.585) for long operands, and `gcd` is O(n^2). Bound the length
+of untrusted digit strings before parsing them.
 
 ## Tests
 
 `laws/vectors.hirsel` is a frozen corpus whose expected values were computed
 by CPython's built-in `int`, an oracle independent of this library. The
 generator was retired after commit 67f2578; extend the corpus by appending lines
-checked against another independent implementation. Its 2,798 cases cover:
+checked against another independent implementation. Its 2,812 cases cover:
 
-- 0, 1 and the limb boundaries 2^32 - 1, 2^32, 2^64 - 1 and 2^64, each with
-  both signs.
+- 0, 1 and the limb and word boundaries 2^32 - 1, 2^32, 2^64 - 1 and 2^64,
+  each with both signs.
 - Every operation on 496 operand pairs, including truncating and floor
   division, bitwise operations, gcd and lcm.
 - Operands from 39 to 260 limbs, balanced and unbalanced, around the Karatsuba
   crossover.
 - 24 divisions found by simulating Algorithm D that take its rare add-back
-  step.
+  step, and 8 with operands from 48 to 144 words that divide recursively.
 - `pow`, `mod_pow` up to 2^521 - 1, `isqrt` on exact squares and their
   neighbours, the word and fused operations, shifts by 0 to 1000 bits, radix
-  2 to 36 round trips, and unsigned and two's complement bytes.
+  2 to 36 round trips up to 2,470 digits, and unsigned and two's complement bytes.
 - Exact word division of single numbers and matrix pairs whose sums are
   divisible though neither input is, with refusals; word quotients of
   multi-limb divisors around 2^29 and 2^32 with loose top limbs; and
@@ -161,7 +164,9 @@ checked against another independent implementation. Its 2,798 cases cover:
 
 The laws recompute each line and compare the whole line.
 `laws/edge_laws.hirsel` pins the refusals, canonical zero and the growth
-limits.
+limits. It also checks products, quotients and long texts by algebraic
+identities at the sizes where one algorithm hands over to another, with
+quotient digits that need correction and divisors next to powers of two.
 
 ```sh
 hirsel fmt --check . && hirsel check . --locked

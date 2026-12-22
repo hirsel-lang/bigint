@@ -257,7 +257,7 @@ fn bitwise(a: BigInt, b: BigInt, op: Op) -> BigInt {
     n += 1
     let x = limbs.twos(al, a.negative, n)
     let y = limbs.twos(bl, b.negative, n)
-    let mut out: List[u32] = list.with_capacity(n)
+    let mut out: List[u64] = list.with_capacity(n)
     for i in 0u64 .. n {
         let v = match op {
             And => x[i] & y[i],
@@ -351,9 +351,9 @@ fn signed_len(x: BigInt) -> u64 {
     bits / 8 + 1
 }
 
-fn twos_bytes(x: BigInt, len: u64) -> List[u32] {
+fn twos_bytes(x: BigInt, len: u64) -> List[u64] {
     let l = biguint.limbs_of(x.mag)
-    limbs.twos(l, x.negative, (len + 3) / 4)
+    limbs.twos(l, x.negative, (len + 7) / 8)
 }
 
 /// The fewest big-endian two's complement bytes (at least one).
@@ -367,18 +367,12 @@ pub fn to_signed_le_bytes(x: BigInt) -> Bytes {
     limbs.le_bytes(twos_bytes(x, len), len)
 }
 
-fn from_twos(take raw: List[u32], len: u64) -> BigInt {
+fn from_twos(take raw: List[u64], len: u64) -> BigInt {
     let mut l = raw
-    // Sign-extend the top byte through the top limb.
-    if len > 0 {
-        let top = (len - 1) / 4
-        let at: u32 = int.narrow(((len - 1) % 4) * 8)
-        if (l[top] >> (at + 7)) & 1 != 0 {
-            let fill: u32 = int.wrapping_shl(0xffffffffu32, at + 8)
-            if at != 24 {
-                l[top] = l[top] | fill
-            }
-        }
+    // Sign-extend the top byte through the top word.
+    let held = 8 * (len % 8)
+    if held != 0 && (l[len / 8] >> (held - 1)) & 1 != 0 {
+        l[len / 8] = l[len / 8] | (int.U64_MAX << held)
     }
     let negative = limbs.untwos(mut l)
     make(negative, biguint.of(take l))
@@ -386,35 +380,9 @@ fn from_twos(take raw: List[u32], len: u64) -> BigInt {
 
 /// Reads big-endian two's complement; no bytes is zero.
 pub fn from_signed_be_bytes(b: Bytes) -> BigInt {
-    let n = list.len(b)
-    let mut l: List[u32] = list.with_capacity(n / 4 + 1)
-    let mut i = n
-    let mut k = 0u64
-    while i > 0 {
-        i -= 1
-        let byte: u32 = int.widen(b[i])
-        let s: u32 = int.narrow((k % 4) * 8)
-        if k % 4 == 0 {
-            list.push(mut l, 0)
-        }
-        let at = k / 4
-        l[at] = l[at] | (byte << s)
-        k += 1
-    }
-    from_twos(take l, n)
+    from_twos(limbs.be_words(b), list.len(b))
 }
 
 pub fn from_signed_le_bytes(b: Bytes) -> BigInt {
-    let n = list.len(b)
-    let mut l: List[u32] = list.with_capacity(n / 4 + 1)
-    for k in 0u64 .. n {
-        let byte: u32 = int.widen(b[k])
-        let s: u32 = int.narrow((k % 4) * 8)
-        if k % 4 == 0 {
-            list.push(mut l, 0)
-        }
-        let at = k / 4
-        l[at] = l[at] | (byte << s)
-    }
-    from_twos(take l, n)
+    from_twos(limbs.le_words(b), list.len(b))
 }
