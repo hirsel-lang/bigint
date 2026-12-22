@@ -49,7 +49,8 @@ package on secrets such as private keys.
   `square`, `div_rem`, `div` and `rem` (refuse a zero divisor with
   `DivisionByZero`). Products whose two factors both have at least 32 words use
   Karatsuba, a chunk at a time when one is longer, and the schoolbook method
-  handles the rest. Division by fewer than 24 words, or for a quotient that short,
+  handles the rest. `square`, `pow` and `mod_pow` form each product of two
+  different words of a square once. Division by fewer than 24 words, or for a quotient that short,
   is Knuth's Algorithm D with a precomputed reciprocal. Longer ones divide
   recursively by Burnikel and Ziegler's method.
 - In place: `add_assign`, `sub_assign` (leaves `a` unchanged on `Underflow`)

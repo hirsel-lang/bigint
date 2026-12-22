@@ -149,7 +149,7 @@ pub fn mul_assign(mut a: BigUint, b: BigUint) {
 }
 
 pub fn square(a: BigUint) -> BigUint {
-    BigUint(limbs: limbs.mul(a.limbs, a.limbs))
+    BigUint(limbs: limbs.square(a.limbs))
 }
 
 /// (a / b, a % b), or DivisionByZero. Long operands divide recursively, so
@@ -489,18 +489,16 @@ pub fn pow(a: BigUint, e: u64) -> Result[BigUint, bigint.Error] {
     if low >= bigint.MAX_BITS {
         return Error(TooLarge)
     }
-    let mut result: List[u64] = limbs.from_u64(1)
-    let mut base = limbs.dup(a.limbs)
-    let mut rest = e
-    while true {
-        if rest & 1 != 0 {
-            result = limbs.mul(result, base)
+    // From the top bit of e down, so that every product but the squares has a
+    // itself as a factor.
+    let mut result = limbs.dup(a.limbs)
+    let mut left: u32 = 63 - int.leading_zeros(e)
+    while left > 0 {
+        left -= 1
+        result = limbs.square(result)
+        if (e >> int.widen(left)) & 1 != 0 {
+            result = limbs.mul(result, a.limbs)
         }
-        rest = rest >> 1
-        if rest == 0 {
-            break
-        }
-        base = limbs.mul(base, base)
     }
     if limbs.bit_len(result) > bigint.MAX_BITS {
         return Error(TooLarge)
@@ -523,7 +521,7 @@ pub fn mod_pow(base: BigUint, exp: BigUint, m: BigUint) -> Result[BigUint, bigin
     let mut i = limbs.bit_len(exp.limbs)
     while i > 0 {
         i -= 1
-        result = limbs.mul(result, result)
+        result = limbs.square(result)
         limbs.rem_in_place(mut result, m.limbs)
         if limbs.bit(exp.limbs, i) {
             result = limbs.mul(result, b)

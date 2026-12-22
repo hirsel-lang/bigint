@@ -129,12 +129,16 @@ fn residue(a: bigint.biguint.BigUint, p: u32) -> u64 {
     int.widen(result.unwrap(bigint.biguint.rem_u32(a, p)))
 }
 
-/// bug: A lost carry or a misplaced odd limb where the row kernels and Karatsuba hand over.
+/// bug: A lost carry or a misplaced odd limb where the row kernels and Karatsuba hand over, in a
+/// product or in a square, which has its own kernels.
 /// oracle: (2^m - 1)(2^n - 1) = 2^(m+n) - 2^m - 2^n + 1, which drives every carry to its maximum,
 /// and residues modulo three primes.
 @test
 fn products_where_the_kernels_hand_over() {
-    let sizes: Inline[u64, 16] = [1, 2, 3, 7, 8, 9, 15, 61, 63, 64, 65, 126, 127, 128, 129, 385]
+    let sizes: Inline[
+        u64,
+        20,
+    ] = [1, 2, 3, 7, 8, 9, 15, 17, 18, 24, 26, 61, 63, 64, 65, 126, 127, 128, 129, 385]
     for m in sizes {
         for n in sizes {
             let high = power_of_two(m)
@@ -145,12 +149,19 @@ fn products_where_the_kernels_hand_over() {
             )
             let restored = bigint.biguint.add(bigint.biguint.add(full, high), low)
             assert(restored == bigint.biguint.add_u32(power_of_two(m + n), 1))
+            if m == n {
+                assert(bigint.biguint.square(less_one(high)) == full)
+            }
             let a = patterned(m, m)
             let b = patterned(n, n + 1000)
             let product = bigint.biguint.mul(a, b)
             for p in [4294967291u32, 4294967279u32, 4294967231u32] {
                 let modulus: u64 = int.widen(p)
                 assert(residue(product, p) == residue(a, p) * residue(b, p) % modulus)
+                if m == n {
+                    let x = residue(a, p)
+                    assert(residue(bigint.biguint.square(a), p) == x * x % modulus)
+                }
             }
         }
     }

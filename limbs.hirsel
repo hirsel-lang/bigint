@@ -8,6 +8,12 @@ const MASK: u64 = 4294967295
 // Both factors at or above this many words multiply by Karatsuba.
 const KARATSUBA: u64 = 32
 
+// Below this many words a square is an ordinary product. From KARATSUBA_SQUARE
+// words up it is a Karatsuba one.
+const SQUARE: u64 = 9
+
+const KARATSUBA_SQUARE: u64 = 64
+
 // Quotients and divisors at or above this many words divide recursively.
 const DIVISION: u64 = 24
 
@@ -656,6 +662,132 @@ fn mul_rows(mut out: List[u64], at: u64, a: List[u64], b: List[u64]) noalloc {
     }
 }
 
+// Adds a * a into the words of out from at. The 2 * len(a) words there are
+// zero.
+fn square_into(mut out: List[u64], at: u64, a: List[u64]) {
+    let n = list.len(a)
+    if n < SQUARE {
+        mul_rows(mut out, at, a, a)
+        return
+    }
+    if n < KARATSUBA_SQUARE {
+        square_rows(mut out, at, a)
+        return
+    }
+    let half = (n + 1) / 2
+    let a0 = list.slice(a, 0, half)
+    let a1 = list.slice(a, half, n)
+    square_into(mut out, at, a0)
+    square_into(mut out, at + 2 * half, a1)
+    // 2 * a0 * a1 = a0^2 + a1^2 - (a0 - a1)^2.
+    let (d, _) = distance(a0, a1)
+    let mut mid: List[u64] = list.filled(2 * half + 1, 0)
+    square_into(mut mid, 0, d)
+    take_from(mut mid, list.slice(out, at, at + 2 * half))
+    if add_into(mut mid, 0, list.slice(out, at + 2 * half, at + 2 * n)) {
+        carry_within(mut mid, 2 * (n - half))
+    }
+    let width = 2 * n - half
+    let kept = if width < 2 * half + 1 {
+        width
+    } else {
+        2 * half + 1
+    }
+    if add_into(mut out, at + half, list.slice(mid, 0, kept)) {
+        carry_within(mut out, at + half + kept)
+    }
+}
+
+// Forms each product of two different words once, then doubles their sum and
+// adds the squares of the words.
+fn square_rows(mut out: List[u64], at: u64, a: List[u64]) noalloc {
+    let n = list.len(a)
+    let mut i = 0u64
+    while i + 4 < n {
+        let x0 = a[i]
+        let x1 = a[i + 1]
+        let x2 = a[i + 2]
+        let x3 = a[i + 3]
+        let k = at + 2 * i
+        add_four_rows(mut out, k + 4, list.slice(a, i + 4, n), x0, x1, x2, x3)
+        // The six products among the four words themselves.
+        let (h01, l01) = int.mul_wide(x0, x1)
+        let (h02, l02) = int.mul_wide(x0, x2)
+        let (h03, l03) = int.mul_wide(x0, x3)
+        let (h12, l12) = int.mul_wide(x1, x2)
+        let (h13, l13) = int.mul_wide(x1, x3)
+        let (h23, l23) = int.mul_wide(x2, x3)
+        let (p2, c2) = int.add_carry(h01, l02, false)
+        let (p3, c3) = int.add_carry(h02, l03, c2)
+        let (p4, c4) = int.add_carry(h03, l13, c3)
+        let (p5, c5) = int.add_carry(h13, l23, c4)
+        let (p6, _) = int.add_carry(h23, 0, c5)
+        let (q3, d3) = int.add_carry(p3, l12, false)
+        let (q4, d4) = int.add_carry(p4, h12, d3)
+        let (q5, d5) = int.add_carry(p5, 0, d4)
+        let (q6, _) = int.add_carry(p6, 0, d5)
+        let (r1, e1) = int.add_carry(out[k + 1], l01, false)
+        let (r2, e2) = int.add_carry(out[k + 2], p2, e1)
+        let (r3, e3) = int.add_carry(out[k + 3], q3, e2)
+        let (r4, e4) = int.add_carry(out[k + 4], q4, e3)
+        let (r5, e5) = int.add_carry(out[k + 5], q5, e4)
+        let (r6, e6) = int.add_carry(out[k + 6], q6, e5)
+        out[k + 1] = r1
+        out[k + 2] = r2
+        out[k + 3] = r3
+        out[k + 4] = r4
+        out[k + 5] = r5
+        out[k + 6] = r6
+        if e6 {
+            carry_within(mut out, k + 7)
+        }
+        i += 4
+    }
+    while i + 1 < n {
+        out[at + i + n] = add_row(mut out, at + 2 * i + 1, list.slice(a, i + 1, n), a[i])
+        i += 1
+    }
+    let mut k = at
+    let mut top = 0u64
+    let mut carry = false
+    for x in a {
+        let (high, low) = int.mul_wide(x, x)
+        let u = out[k]
+        let v = out[k + 1]
+        let (s, c) = int.add_carry((u << 1) | top, low, carry)
+        let (t, d) = int.add_carry((v << 1) | (u >> 63), high, c)
+        out[k] = s
+        out[k + 1] = t
+        top = v >> 63
+        carry = d
+        k += 2
+    }
+}
+
+fn word_product(x: u64, y: u64) -> List[u64] {
+    let (high, low) = int.mul_wide(x, y)
+    let mut out: List[u64] = list.with_capacity(2)
+    list.push(mut out, low)
+    if high != 0 {
+        list.push(mut out, high)
+    }
+    out
+}
+
+pkg fn square(a: List[u64]) -> List[u64] {
+    let n = list.len(a)
+    if n == 0 {
+        return list.new()
+    }
+    if n == 1 {
+        return word_product(a[0], a[0])
+    }
+    let mut out: List[u64] = list.filled(2 * n, 0)
+    square_into(mut out, 0, a)
+    normalize(mut out)
+    out
+}
+
 pkg fn mul(a: List[u64], b: List[u64]) -> List[u64] {
     let an = list.len(a)
     let bn = list.len(b)
@@ -663,13 +795,7 @@ pkg fn mul(a: List[u64], b: List[u64]) -> List[u64] {
         return list.new()
     }
     if an == 1 && bn == 1 {
-        let (high, low) = int.mul_wide(a[0], b[0])
-        let mut out: List[u64] = list.with_capacity(2)
-        list.push(mut out, low)
-        if high != 0 {
-            list.push(mut out, high)
-        }
-        return out
+        return word_product(a[0], b[0])
     }
     let mut out: List[u64] = list.filled(an + bn, 0)
     mul_into(mut out, 0, a, b)
@@ -1208,7 +1334,7 @@ fn stripped(words: List[u64], zeros: u64) -> Power {
 }
 
 fn squared(p: Power) -> Power {
-    stripped(mul(p.words, p.words), 2 * p.zeros)
+    stripped(square(p.words), 2 * p.zeros)
 }
 
 // A balanced split of a run of chunks: leaf * 2^len(powers) covers the run,
