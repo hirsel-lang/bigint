@@ -10,7 +10,7 @@ pkg const MASK: u64 = 4294967295
 pkg const KARATSUBA: u64 = 96
 
 // The smaller factor's limbs from which 64-bit products repay packing.
-const WORD_PRODUCT: u64 = 8
+const WORD_PRODUCT: u64 = 10
 
 pkg fn normalize(mut a: List[u32]) {
     let mut n = list.len(a)
@@ -663,21 +663,14 @@ fn mul_school(a: List[u32], ao: u64, an: u64, b: List[u32], bo: u64, bn: u64) ->
         let mut carry = 0u64
         for j in 0u64 .. width {
             let (hi, lo) = int.mul_wide(x, bw[j])
-            let sum = int.wrapping_add(lo, words[i + j])
-            let total = int.wrapping_add(sum, carry)
+            let (sum, first) = int.add_carry(lo, words[i + j], false)
+            let (total, second) = int.add_carry(sum, carry, false)
             words[i + j] = total
             // x * y + word + carry is below 2^128, so the high word cannot overflow.
-            let first: u64 = if sum < lo {
-                1
-            } else {
-                0
-            }
-            let second: u64 = if total < sum {
-                1
-            } else {
-                0
-            }
-            carry = hi + first + second
+            // Carries are random, so they are added rather than branched on.
+            let (high, _) = int.add_carry(hi, 0, first)
+            let (next, _) = int.add_carry(high, 0, second)
+            carry = next
         }
         words[i + width] = carry
     }
