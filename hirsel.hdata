@@ -9,6 +9,7 @@ pkg_v1.Package(
         ("bigint.hirsel", "bigint"),
         ("biguint.hirsel", "biguint"),
         ("limbs.hirsel", "limbs"),
+        ("transform.hirsel", "transform"),
     ],
     dependencies: [("std", Toolchain(package: "std", major: 1, authority: []))],
     tests: Some(Tests(

@@ -12,6 +12,12 @@ includes no third-party code.
   presents in *Hacker's Delight* (2nd ed.), §9-2.
 - Multiplication follows A. Karatsuba and Yu. Ofman, "Multiplication of
   Multidigit Numbers on Automata", *Soviet Physics Doklady* 7 (1963).
+- Long products follow J. M. Pollard, "The Fast Fourier Transform in a Finite
+  Field", *Mathematics of Computation* 25(114) (1971), with the butterflies of
+  David Harvey, "Faster arithmetic for number-theoretic transforms", *Journal of
+  Symbolic Computation* 60 (2014), and the reduction of Peter L. Montgomery,
+  "Modular Multiplication Without Trial Division", *Mathematics of Computation*
+  44(170) (1985).
 - The pidigits law and example follow Jeremy Gibbons, "Unbounded Spigot
   Algorithms for the Digits of Pi", *American Mathematical Monthly* 113(4)
   (2006).

@@ -14,6 +14,11 @@ const SQUARE: u64 = 9
 
 const KARATSUBA_SQUARE: u64 = 64
 
+// Factors of at least this many words multiply by transforms.
+const TRANSFORM: u64 = 600
+
+const TRANSFORM_SQUARE: u64 = 750
+
 // Quotients and divisors at or above this many words divide recursively.
 const DIVISION: u64 = 24
 
@@ -555,6 +560,10 @@ fn mul_into(mut out: List[u64], at: u64, a: List[u64], b: List[u64]) {
         mul_rows(mut out, at, a, b)
         return
     }
+    if bn >= TRANSFORM {
+        transform.product(mut out, at, a, b)
+        return
+    }
     let half = (an + 1) / 2
     if bn <= half {
         // Unbalanced: multiply b by bn-word chunks of a.
@@ -672,6 +681,10 @@ fn square_into(mut out: List[u64], at: u64, a: List[u64]) {
     }
     if n < KARATSUBA_SQUARE {
         square_rows(mut out, at, a)
+        return
+    }
+    if n >= TRANSFORM_SQUARE {
+        transform.product(mut out, at, a, list.slice(a, 0, 0))
         return
     }
     let half = (n + 1) / 2

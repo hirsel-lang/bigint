@@ -49,8 +49,9 @@ package on secrets such as private keys.
   `square`, `div_rem`, `div` and `rem` (refuse a zero divisor with
   `DivisionByZero`). Products whose two factors both have at least 32 words use
   Karatsuba, a chunk at a time when one is longer, and the schoolbook method
-  handles the rest. `square`, `pow` and `mod_pow` form each product of two
-  different words of a square once. Division by fewer than 24 words, or for a quotient that short,
+  handles the rest. From 600 words (750 for a square) they use number-theoretic
+  transforms modulo two primes, in exact integer arithmetic. `square`, `pow` and
+  `mod_pow` form each product of two different words of a square once. Division by fewer than 24 words, or for a quotient that short,
   is Knuth's Algorithm D with a precomputed reciprocal. Longer ones divide
   recursively by Burnikel and Ziegler's method.
 - In place: `add_assign`, `sub_assign` (leaves `a` unchanged on `Underflow`)
@@ -134,8 +135,10 @@ operands. A small argument can still ask for a huge result. `shl(a, n)` and
 `bigint.MAX_BITS` (2^30 bits, or 128 MiB). A charged allocation beyond the
 caller's byte limit stops the task, as every Hirsel allocation does.
 
-Multiplication, division and conversion to and from radixes that are not powers
-of two are O(n^1.585) for long operands, and `gcd` is O(n^2). Bound the length
+Multiplication takes O(n log n) word operations for long operands, and up to 13
+times the memory of its longer factor beside the operands and the result.
+Division and conversion to and from radixes that are not powers of two take
+O(n log^2 n), and `gcd` O(n^2). Bound the length
 of untrusted digit strings before parsing them.
 
 ## Tests

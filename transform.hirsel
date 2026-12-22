@@ -1,0 +1,519 @@
+// Long products by number-theoretic transforms modulo two primes, in exact
+// integer arithmetic.
+//
+// The factors are cut into points of b bits, multiplied as polynomials modulo
+// each prime, and the coefficients joined by the Chinese remainder theorem. A
+// polynomial modulo x^m - r^2 splits into one modulo x^(m/2) - r and one
+// modulo x^(m/2) + r, down to constants. Node j of a level splits by ROOTS[j]
+// at every level, so one table in bit-reversed order serves them all.
+//
+// Butterflies keep values below 4p and finish with one reduction (D. Harvey,
+// "Faster arithmetic for number-theoretic transforms"). Both primes are below
+// 2^62 to leave that room, and p - 1 is a multiple of 2^46.
+
+const P: u64 = 4611615649683210241
+
+const Q: u64 = 4610208274799656961
+
+// P^-1 modulo Q.
+const P_INVERSE: u64 = 3457656206099739445
+
+// Blocks of at most this many points stay in the first-level cache.
+const BLOCK: u64 = 2048
+
+type Field {
+    p: u64,
+    // p^-1 modulo 2^64.
+    inverse: u64,
+    // floor(2^126 / p) - 2^64.
+    reciprocal: u64
+}
+
+// Multiplication by one factor w < p, with floor(w * 2^64 / p) beside it.
+type Factor: plain {
+    w: u64,
+    ratio: u64
+}
+
+type Roots {
+    field: Field,
+    w: List[u64],
+    ratio: List[u64]
+}
+
+fn field(p: u64) -> Field noalloc {
+    let mut inverse = p
+    for _ in 0u64 .. 5 {
+        inverse = int.wrapping_mul(inverse, int.wrapping_sub(2, int.wrapping_mul(p, inverse)))
+    }
+    let (reciprocal, _) = option.unwrap(int.div_wide((1u64 << 62) - p, 0, p))
+    Field(p: p, inverse: inverse, reciprocal: reciprocal)
+}
+
+fn factor(w: u64, f: Field) -> Factor noalloc {
+    let (part, _) = int.mul_wide(w << 2, f.reciprocal)
+    let guess = (w << 2) + part
+    // w * 2^64 - guess * p is below 2^64 when guess is at most two short.
+    let mut ratio = guess
+    let mut rest = int.wrapping_mul(int.wrapping_sub(0, guess), f.p)
+    while rest >= f.p {
+        rest -= f.p
+        ratio += 1
+    }
+    Factor(w: w, ratio: ratio)
+}
+
+// x * w modulo p, below 2p for any x.
+fn times(x: u64, w: u64, ratio: u64, p: u64) -> u64 noalloc {
+    let (high, _) = int.mul_wide(x, ratio)
+    int.wrapping_sub(int.wrapping_mul(x, w), int.wrapping_mul(high, p))
+}
+
+// x less m when that is not negative, for x < 2^63 + m. Which it is follows
+// no pattern, so a mask chooses and not a branch.
+fn fold(x: u64, m: u64) -> u64 noalloc {
+    let y = int.wrapping_sub(x, m)
+    int.wrapping_add(y, m & int.wrapping_sub(0, y >> 63))
+}
+
+// x * y / 2^64 modulo p, below 2p, for x and y below 2p (Montgomery).
+fn montgomery(x: u64, y: u64, f: Field) -> u64 noalloc {
+    let (high, low) = int.mul_wide(x, y)
+    let (owed, _) = int.mul_wide(int.wrapping_mul(low, f.inverse), f.p)
+    int.wrapping_add(int.wrapping_sub(high, owed), f.p)
+}
+
+fn power(base: u64, e: u64, f: Field) -> u64 noalloc {
+    let by = factor(base, f)
+    let mut out = 1u64
+    let mut left: u32 = 64 - int.leading_zeros(e)
+    while left > 0 {
+        left -= 1
+        let square = factor(out, f)
+        out = fold(times(out, square.w, square.ratio, f.p), f.p)
+        if (e >> int.widen(left)) & 1 != 0 {
+            out = fold(times(out, by.w, by.ratio, f.p), f.p)
+        }
+    }
+    out
+}
+
+// The first count roots, a power of two: root 0 is 1, and for h a power of
+// two root h has order 4h and root h + j is root h times root j.
+fn roots(p: u64, count: u64) -> Roots {
+    let f = field(p)
+    let mut w: List[u64] = list.with_capacity(count)
+    let mut ratio: List[u64] = list.with_capacity(count)
+    let unit = factor(1, f)
+    list.push(mut w, 1)
+    list.push(mut ratio, unit.ratio)
+    // The least number that is not a square has order divisible by 2^46.
+    let mut base = 2u64
+    while power(base, (p - 1) / 2, f) == 1 {
+        base += 1
+    }
+    let mut h = 1u64
+    while h < count {
+        let step = factor(power(base, (p - 1) / (4 * h), f), f)
+        for j in 0u64 .. h {
+            let next = factor(fold(times(w[j], step.w, step.ratio, p), p), f)
+            list.push(mut w, next.w)
+            list.push(mut ratio, next.ratio)
+        }
+        h *= 2
+    }
+    Roots(field: f, w: w, ratio: ratio)
+}
+
+fn root(r: Roots, j: u64) -> Factor noalloc {
+    Factor(w: r.w[j], ratio: r.ratio[j])
+}
+
+// The inverse of root j. The roots from h up to 2h are the powers of root h
+// in the upper half plane, and mirroring that range negates and inverts.
+fn inverse_root(r: Roots, j: u64) -> Factor noalloc {
+    if j == 0 {
+        return root(r, 0)
+    }
+    let h = 1u64 << (63 - int.widen(int.leading_zeros(j)))
+    let mirror = 3 * h - 1 - j
+    Factor(w: r.field.p - r.w[mirror], ratio: ~r.ratio[mirror])
+}
+
+// ---- Transforms ----
+
+// Splits the 2 * half points of x from at once.
+fn split_two(mut x: List[u64], at: u64, half: u64, a: Factor, p: u64) noalloc {
+    let twice = 2 * p
+    for i in at .. at + half {
+        let u = fold(x[i], twice)
+        let v = times(x[i + half], a.w, a.ratio, p)
+        x[i] = int.wrapping_add(u, v)
+        x[i + half] = int.wrapping_add(u, int.wrapping_sub(twice, v))
+    }
+}
+
+// Splits the 4 * n points of x from at twice: by a, then its halves by b and c.
+fn split_four(mut x: List[u64], at: u64, n: u64, a: Factor, b: Factor, c: Factor, p: u64) noalloc {
+    let twice = 2 * p
+    for i in at .. at + n {
+        let i1 = int.wrapping_add(i, n)
+        let i2 = int.wrapping_add(i1, n)
+        let i3 = int.wrapping_add(i2, n)
+        let x0 = fold(x[i], twice)
+        let x1 = fold(x[i1], twice)
+        let v1 = x[i2]
+        let (h1, _) = int.mul_wide(v1, a.ratio)
+        let x2 = int.wrapping_sub(int.wrapping_mul(v1, a.w), int.wrapping_mul(h1, p))
+        let v2 = x[i3]
+        let (h2, _) = int.mul_wide(v2, a.ratio)
+        let x3 = int.wrapping_sub(int.wrapping_mul(v2, a.w), int.wrapping_mul(h2, p))
+        let y0 = fold(int.wrapping_add(x0, x2), twice)
+        let v3 = int.wrapping_add(x1, x3)
+        let (h3, _) = int.mul_wide(v3, b.ratio)
+        let y1 = int.wrapping_sub(int.wrapping_mul(v3, b.w), int.wrapping_mul(h3, p))
+        let y2 = fold(int.wrapping_add(x0, int.wrapping_sub(twice, x2)), twice)
+        let v4 = int.wrapping_add(x1, int.wrapping_sub(twice, x3))
+        let (h4, _) = int.mul_wide(v4, c.ratio)
+        let y3 = int.wrapping_sub(int.wrapping_mul(v4, c.w), int.wrapping_mul(h4, p))
+        x[i] = int.wrapping_add(y0, y1)
+        x[i1] = int.wrapping_add(y0, int.wrapping_sub(twice, y1))
+        x[i2] = int.wrapping_add(y2, y3)
+        x[i3] = int.wrapping_add(y2, int.wrapping_sub(twice, y3))
+    }
+}
+
+// Transforms the m points of x from at, a power of two and the residue of
+// node j, down to constants below 4p.
+fn forward(mut x: List[u64], at: u64, m: u64, j: u64, r: Roots) noalloc {
+    if m == 1 {
+        return
+    }
+    let p = r.field.p
+    if int.trailing_zeros(m) & 1 != 0 {
+        let half = m / 2
+        split_two(mut x, at, half, root(r, j), p)
+        forward(mut x, at, half, 2 * j, r)
+        forward(mut x, at + half, half, 2 * j + 1, r)
+        return
+    }
+    if m > BLOCK {
+        let n = m / 4
+        split_four(mut x, at, n, root(r, j), root(r, 2 * j), root(r, 2 * j + 1), p)
+        for k in 0u64 .. 4 {
+            forward(mut x, at + k * n, n, 4 * j + k, r)
+        }
+        return
+    }
+    let mut n = m / 4
+    let mut first = j
+    let mut count = 1u64
+    while n > 0 {
+        for k in 0u64 .. count {
+            let node = first + k
+            split_four(
+                mut x,
+                at + 4 * n * k,
+                n,
+                root(r, node),
+                root(r, 2 * node),
+                root(r, 2 * node + 1),
+                p,
+            )
+        }
+        n /= 4
+        first *= 4
+        count *= 4
+    }
+}
+
+// Undoes split_two up to a factor of 2, for a the inverse root.
+fn join_two(mut x: List[u64], at: u64, half: u64, a: Factor, p: u64) noalloc {
+    let twice = 2 * p
+    for i in at .. at + half {
+        let u = x[i]
+        let v = x[i + half]
+        x[i] = fold(int.wrapping_add(u, v), twice)
+        x[i + half] = times(int.wrapping_add(u, int.wrapping_sub(twice, v)), a.w, a.ratio, p)
+    }
+}
+
+// Undoes split_four up to a factor of 4, for the inverse roots.
+fn join_four(mut x: List[u64], at: u64, n: u64, a: Factor, b: Factor, c: Factor, p: u64) noalloc {
+    let twice = 2 * p
+    for i in at .. at + n {
+        let i1 = int.wrapping_add(i, n)
+        let i2 = int.wrapping_add(i1, n)
+        let i3 = int.wrapping_add(i2, n)
+        let x0 = x[i]
+        let x1 = x[i1]
+        let x2 = x[i2]
+        let x3 = x[i3]
+        let y0 = fold(int.wrapping_add(x0, x1), twice)
+        let v1 = int.wrapping_add(x0, int.wrapping_sub(twice, x1))
+        let (h1, _) = int.mul_wide(v1, b.ratio)
+        let y1 = int.wrapping_sub(int.wrapping_mul(v1, b.w), int.wrapping_mul(h1, p))
+        let y2 = fold(int.wrapping_add(x2, x3), twice)
+        let v2 = int.wrapping_add(x2, int.wrapping_sub(twice, x3))
+        let (h2, _) = int.mul_wide(v2, c.ratio)
+        let y3 = int.wrapping_sub(int.wrapping_mul(v2, c.w), int.wrapping_mul(h2, p))
+        x[i] = fold(int.wrapping_add(y0, y2), twice)
+        x[i1] = fold(int.wrapping_add(y1, y3), twice)
+        let v3 = int.wrapping_add(y0, int.wrapping_sub(twice, y2))
+        let (h3, _) = int.mul_wide(v3, a.ratio)
+        x[i2] = int.wrapping_sub(int.wrapping_mul(v3, a.w), int.wrapping_mul(h3, p))
+        let v4 = int.wrapping_add(y1, int.wrapping_sub(twice, y3))
+        let (h4, _) = int.mul_wide(v4, a.ratio)
+        x[i3] = int.wrapping_sub(int.wrapping_mul(v4, a.w), int.wrapping_mul(h4, p))
+    }
+}
+
+// Undoes forward up to a factor of m. Values stay below 2p.
+fn backward(mut x: List[u64], at: u64, m: u64, j: u64, r: Roots) noalloc {
+    if m == 1 {
+        return
+    }
+    let p = r.field.p
+    if int.trailing_zeros(m) & 1 != 0 {
+        let half = m / 2
+        backward(mut x, at, half, 2 * j, r)
+        backward(mut x, at + half, half, 2 * j + 1, r)
+        join_two(mut x, at, half, inverse_root(r, j), p)
+        return
+    }
+    if m > BLOCK {
+        let n = m / 4
+        for k in 0u64 .. 4 {
+            backward(mut x, at + k * n, n, 4 * j + k, r)
+        }
+        join_four(
+            mut x,
+            at,
+            n,
+            inverse_root(r, j),
+            inverse_root(r, 2 * j),
+            inverse_root(r, 2 * j + 1),
+            p,
+        )
+        return
+    }
+    let mut n = 1u64
+    let mut count = m / 4
+    while count > 0 {
+        let first = j * count
+        for k in 0u64 .. count {
+            let node = first + k
+            join_four(
+                mut x,
+                at + 4 * n * k,
+                n,
+                inverse_root(r, node),
+                inverse_root(r, 2 * node),
+                inverse_root(r, 2 * node + 1),
+                p,
+            )
+        }
+        n *= 4
+        count /= 4
+    }
+}
+
+// ---- Products ----
+
+// How a product is cut: points of bits bits, and a transform modulo x^m - 1
+// that with tail also has the residue modulo x^(m/2) - root 2 for the part of
+// the product above it.
+type Shape {
+    bits: u64,
+    m: u64,
+    tail: u64
+}
+
+fn points(words: u64, bits: u64) -> u64 noalloc {
+    (64 * words + bits - 1) / bits
+}
+
+fn shape(an: u64, bn: u64) -> Shape noalloc {
+    // A coefficient sums at most points(bn) products of two points, and must
+    // stay below P * Q, which is above 2^123.
+    let mut bits = 60u64
+    while points(bn, bits) > 1u64 << (123 - 2 * bits) {
+        bits -= 1
+    }
+    let need = points(an, bits) + points(bn, bits)
+    let mut m = 4u64
+    while m < need {
+        m *= 2
+    }
+    if need <= m / 4 * 3 {
+        Shape(bits: bits, m: m / 2, tail: m / 4)
+    } else {
+        Shape(bits: bits, m: m, tail: 0)
+    }
+}
+
+// The points of a followed by zeros up to a length of size.
+fn cut(a: List[u64], bits: u64, size: u64) -> List[u64] {
+    let n = list.len(a)
+    let mask = (1u64 << bits) - 1
+    let mut out: List[u64] = list.with_capacity(size)
+    let mut word = 0u64
+    let mut held = 0u64
+    let mut have = 0u64
+    while word < n {
+        // held has the next `have` < bits bits.
+        let next = a[word]
+        word += 1
+        list.push(mut out, (held | (next << have)) & mask)
+        let used = bits - have
+        held = next >> used
+        have = 64 - used
+        if have >= bits {
+            list.push(mut out, held & mask)
+            held = held >> bits
+            have -= bits
+        }
+    }
+    if have > 0 {
+        list.push(mut out, held)
+    }
+    list.fill(mut out, size - list.len(out), 0)
+    out
+}
+
+// Reduces the points below p, folds them to the two residues and transforms.
+fn transformed(a: List[u64], s: Shape, r: Roots) -> List[u64] {
+    let p = r.field.p
+    let mut x = cut(a, s.bits, s.m + s.tail)
+    if s.tail != 0 {
+        // With x = low + x^t * middle + x^2t * high for t = m / 2, the tail
+        // residue is low + root * middle - high, and x^m = 1 folds high to low.
+        let w = root(r, 1)
+        for k in 0u64 .. s.tail {
+            let low = x[k]
+            let high = x[k + s.m]
+            let middle = times(x[k + s.tail], w.w, w.ratio, p)
+            x[k + s.m] = fold(low + p - high, p) + middle
+            x[k] = low + high
+        }
+        forward(mut x, s.m, s.tail, 2, r)
+    }
+    forward(mut x, 0, s.m, 0, r)
+    x
+}
+
+// The coefficients of a * b modulo p, or of a * a when b is empty.
+fn convolve(a: List[u64], b: List[u64], s: Shape, p: u64) -> List[u64] {
+    // The tail's roots and their inverses take up the next range of the table.
+    let r = roots(
+        p,
+        if s.tail != 0 {
+            s.m
+        } else {
+            s.m / 2
+        },
+    )
+    let twice = 2 * p
+    let mut x = transformed(a, s, r)
+    if list.len(b) == 0 {
+        for k in 0u64 .. list.len(x) {
+            let v = fold(x[k], twice)
+            x[k] = fold(montgomery(v, v, r.field), twice)
+        }
+    } else {
+        let y = transformed(b, s, r)
+        for k in 0u64 .. list.len(x) {
+            x[k] = montgomery(fold(x[k], twice), fold(y[k], twice), r.field)
+        }
+    }
+    backward(mut x, 0, s.m, 0, r)
+    // 2^64 modulo p undoes the Montgomery factor.
+    unscale(mut x, 0, s.m, s.m, r)
+    if s.tail != 0 {
+        backward(mut x, s.m, s.tail, 2, r)
+        unscale(mut x, s.m, s.tail, s.tail, r)
+        let w = root(r, 1)
+        let half = factor((p + 1) / 2, r.field)
+        for k in 0u64 .. s.tail {
+            // both = low + high, and other = low - high.
+            let both = x[k]
+            let middle = fold(times(x[k + s.tail], w.w, w.ratio, p), p)
+            let other = fold(x[k + s.m] + p - middle, p)
+            x[k] = fold(times(both + other, half.w, half.ratio, p), p)
+            x[k + s.m] = fold(times(both + p - other, half.w, half.ratio, p), p)
+        }
+    }
+    x
+}
+
+// Multiplies n values from at by 2^64 / m and reduces them below p.
+fn unscale(mut x: List[u64], at: u64, n: u64, m: u64, r: Roots) noalloc {
+    let f = r.field
+    let p = f.p
+    let word = factor(int.wrapping_sub(0, p) % p, f)
+    let inverse = p - (p - 1) / m
+    let by = factor(fold(times(inverse, word.w, word.ratio, p), p), f)
+    for k in at .. at + n {
+        x[k] = fold(times(x[k], by.w, by.ratio, p), p)
+    }
+}
+
+// Writes the number with the coefficients u modulo P and v modulo Q over the n
+// words of out from at.
+fn join(mut out: List[u64], at: u64, n: u64, u: List[u64], v: List[u64], bits: u64) noalloc {
+    let f = field(Q)
+    let by = factor(P_INVERSE, f)
+    let mut a0 = 0u64
+    let mut a1 = 0u64
+    let mut a2 = 0u64
+    let mut word = 0u64
+    let mut shift = 0u64
+    for k in 0u64 .. list.len(u) {
+        if word >= n {
+            return
+        }
+        let x = u[k]
+        // P is below 2Q, so one step reduces x modulo Q.
+        let lift = fold(times(v[k] + Q - fold(x, Q), by.w, by.ratio, Q), Q)
+        let (high, low) = int.mul_wide(lift, P)
+        let (c0, e) = int.add_carry(low, x, false)
+        let (c1, _) = int.add_carry(high, 0, e)
+        let (s0, g0) = int.add_carry(a0, c0 << shift, false)
+        let (s1, g1) = int.add_carry(a1, (c1 << shift) | ((c0 >> 1) >> (63 - shift)), g0)
+        let (s2, _) = int.add_carry(a2, (c1 >> 1) >> (63 - shift), g1)
+        shift += bits
+        if shift >= 64 {
+            shift -= 64
+            out[at + word] = s0
+            word += 1
+            a0 = s1
+            a1 = s2
+            a2 = 0
+        } else {
+            a0 = s0
+            a1 = s1
+            a2 = s2
+        }
+    }
+    for x in [a0, a1, a2] {
+        if word < n {
+            out[at + word] = x
+            word += 1
+        }
+    }
+}
+
+// Writes a * b, or a * a when b is empty, over the words of out from at. The
+// longer factor comes first.
+pkg fn product(mut out: List[u64], at: u64, a: List[u64], b: List[u64]) {
+    let an = list.len(a)
+    let bn = if list.len(b) == 0 {
+        an
+    } else {
+        list.len(b)
+    }
+    let s = shape(an, bn)
+    let u = convolve(a, b, s, P)
+    let v = convolve(a, b, s, Q)
+    join(mut out, at, an + bn, u, v, s.bits)
+}
