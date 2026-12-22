@@ -586,6 +586,16 @@ pub fn isqrt(a: BigUint) -> BigUint {
     if bits == 0 {
         return zero()
     }
+    if let Some(n) = limbs.to_u64(a.limbs) {
+        let mut root = 1u64 << ((bits + 1) / 2)
+        while true {
+            let next = (root + n / root) / 2
+            if next >= root {
+                return from_u64(root)
+            }
+            root = next
+        }
+    }
     let one_limb: List[u64] = limbs.from_u64(1)
     let mut x = limbs.shl(one_limb, (bits + 1) / 2)
     while true {

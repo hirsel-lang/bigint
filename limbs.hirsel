@@ -662,6 +662,15 @@ pkg fn mul(a: List[u64], b: List[u64]) -> List[u64] {
     if an == 0 || bn == 0 {
         return list.new()
     }
+    if an == 1 && bn == 1 {
+        let (high, low) = int.mul_wide(a[0], b[0])
+        let mut out: List[u64] = list.with_capacity(2)
+        list.push(mut out, low)
+        if high != 0 {
+            list.push(mut out, high)
+        }
+        return out
+    }
     let mut out: List[u64] = list.filled(an + bn, 0)
     mul_into(mut out, 0, a, b)
     normalize(mut out)
@@ -1454,6 +1463,9 @@ pkg fn parse_radix(s: Bytes, start: u64, radix: u32) -> Option[List[u64]] {
         at = from
     }
     normalize(mut chunks)
+    if list.len(chunks) < 2 {
+        return Some(chunks)
+    }
     let split = split(list.len(chunks), base, PARSE)
     Some(from_chunks(chunks, split, list.len(split.powers)))
 }
