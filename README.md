@@ -49,11 +49,11 @@ package on secrets such as private keys.
   `square`, `div_rem`, `div` and `rem` (refuse a zero divisor with
   `DivisionByZero`). Products whose two factors both have at least 32 words use
   Karatsuba, a chunk at a time when one is longer, and the schoolbook method
-  handles the rest. Number-theoretic transforms modulo two primes, in exact
-  integer arithmetic, take over from about 600 words (750 for a square). Next to
-  a much longer factor they do from about 80 to 150 words, a chunk at a time with
-  the shorter factor transformed once. `square`, `pow` and
-  `mod_pow` form each product of two different words of a square once. Division by fewer than 24 words, or for a quotient that short,
+  handles the rest. Factors of nearly equal length use Toom-3 from 110 words
+  (170 for a square). Number-theoretic transforms modulo two primes, in exact
+  integer arithmetic, take over from about 650 words. Next to a much longer
+  factor they do from about 80 to 150 words, a chunk at a time with the shorter
+  factor transformed once. `square`, `pow` and `mod_pow` form each product of two different words of a square once. Division by fewer than 24 words, or for a quotient that short,
   is Knuth's Algorithm D with a precomputed reciprocal. Longer ones divide
   recursively by Burnikel and Ziegler's method.
 - In place: `add_assign`, `sub_assign` (leaves `a` unchanged on `Underflow`)

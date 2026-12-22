@@ -144,9 +144,15 @@ fn products_where_the_kernels_hand_over() {
             check_product(m, n)
         }
     }
+    // Toom-3, with the top pieces full and short.
+    let thirds: Inline[u64, 4] = [220, 227, 340, 1100]
+    for n in thirds {
+        check_product(n, n)
+    }
+    check_product(600, 420)
     // Transforms, at lengths of a power of two and of three times one, and with
     // the most words that points of 56 and 55 bits can take.
-    let long: Inline[u64, 5] = [1100, 1200, 1600, 3584, 14080]
+    let long: Inline[u64, 5] = [1300, 1700, 2400, 3584, 14080]
     for n in long {
         check_product(n, n)
     }

@@ -14,12 +14,17 @@ const SQUARE: u64 = 9
 
 const KARATSUBA_SQUARE: u64 = 64
 
-// From this many words in the shorter factor, transform.plan and rows_cost
-// decide. Transforms win next to a much longer factor from about 80 to 150
-// words, and next to an equal one from about 600.
+// Factors of nearly equal length multiply by Toom-3 from here.
+const TOOM: u64 = 110
+
+const TOOM_SQUARE: u64 = 170
+
+// With this many words in the shorter factor and so many in both, transform.plan
+// and rows_cost decide. Transforms win next to a much longer factor from about
+// 80 to 150 words, and next to an equal one from about 650.
 const TRANSFORM: u64 = 64
 
-const TRANSFORM_SQUARE: u64 = 750
+const TRANSFORM_BOTH: u64 = 800
 
 // Quotients and divisors at or above this many words divide recursively.
 const DIVISION: u64 = 24
@@ -562,12 +567,17 @@ fn mul_into(mut out: List[u64], at: u64, a: List[u64], b: List[u64]) {
         mul_rows(mut out, at, a, b)
         return
     }
-    if bn >= TRANSFORM {
+    if bn >= TRANSFORM && an + bn >= TRANSFORM_BOTH {
         let (shape, cost) = transform.plan(an, bn)
         if cost < rows_cost(an, bn) {
             transform.product(mut out, at, a, b, shape)
             return
         }
+    }
+    let third = (an + 2) / 3
+    if bn >= TOOM && bn > 2 * third {
+        mul_thirds(mut out, at, a, b, third)
+        return
     }
     let half = (an + 1) / 2
     if bn <= half {
@@ -616,17 +626,43 @@ fn mul_into(mut out: List[u64], at: u64, a: List[u64], b: List[u64]) {
     }
 }
 
-// What an words by bn cost by Karatsuba, bn words at a time, in the units of
+// Adds a * b by Toom-3 with pieces of h words, of which both factors have more
+// than two. It takes five products of a third of the size.
+fn mul_thirds(mut out: List[u64], at: u64, a: List[u64], b: List[u64], h: u64) {
+    let an = list.len(a)
+    let bn = list.len(b)
+    let wide = h + 1
+    mul_into(mut out, at, list.slice(a, 0, h), list.slice(b, 0, h))
+    mul_into(mut out, at + 4 * h, list.slice(a, 2 * h, an), list.slice(b, 2 * h, bn))
+    let mut x: List[u64] = list.filled(3 * wide, 0)
+    let mut y: List[u64] = list.filled(3 * wide, 0)
+    let x_less = toom.evaluate(mut x, a, h)
+    let y_less = toom.evaluate(mut y, b, h)
+    let mut one: List[u64] = list.filled(2 * wide, 0)
+    let mut minus: List[u64] = list.filled(2 * wide, 0)
+    let mut two: List[u64] = list.filled(2 * wide, 0)
+    mul_into(mut one, 0, list.slice(x, 0, wide), list.slice(y, 0, wide))
+    mul_into(mut minus, 0, list.slice(x, wide, 2 * wide), list.slice(y, wide, 2 * wide))
+    mul_into(mut two, 0, list.slice(x, 2 * wide, 3 * wide), list.slice(y, 2 * wide, 3 * wide))
+    toom.interpolate(mut out, at, at + an + bn, h, mut one, mut minus, mut two, x_less != y_less)
+}
+
+// What an words by bn cost by Karatsuba and Toom-3, bn words at a time, in the units of
 // transform.plan. The scale and the 13 words a row costs beside its products
 // are measured.
 fn rows_cost(an: u64, bn: u64) -> u64 noalloc {
     let mut n = bn
-    let mut products = 1u64
+    let mut products = 5u64
+    while n >= TOOM {
+        n = n / 3 + 1
+        // Five products, and a twenty-fifth more for the steps around them.
+        products = products * 26 / 5
+    }
     while n >= KARATSUBA {
         n = (n + 1) / 2
         products *= 3
     }
-    products * n * (n + 13) * 4 / 9 * an / bn
+    products * n * (n + 13) * 4 / 45 * an / bn
 }
 
 // a = b - a modulo 2^(64 * len(a)), where a's words past b's are zero.
@@ -701,9 +737,16 @@ fn square_into(mut out: List[u64], at: u64, a: List[u64]) {
         square_rows(mut out, at, a)
         return
     }
-    if n >= TRANSFORM_SQUARE {
-        let (shape, _) = transform.plan(n, n)
-        transform.product(mut out, at, a, list.slice(a, 0, 0), shape)
+    if 2 * n >= TRANSFORM_BOTH {
+        // Squaring saves the same share either way.
+        let (shape, cost) = transform.plan(n, n)
+        if cost < rows_cost(n, n) {
+            transform.product(mut out, at, a, list.slice(a, 0, 0), shape)
+            return
+        }
+    }
+    if n >= TOOM_SQUARE {
+        square_thirds(mut out, at, a, (n + 2) / 3)
         return
     }
     let half = (n + 1) / 2
@@ -728,6 +771,23 @@ fn square_into(mut out: List[u64], at: u64, a: List[u64]) {
     if add_into(mut out, at + half, list.slice(mid, 0, kept)) {
         carry_within(mut out, at + half + kept)
     }
+}
+
+// Adds a^2 as mul_thirds does a product.
+fn square_thirds(mut out: List[u64], at: u64, a: List[u64], h: u64) {
+    let n = list.len(a)
+    let wide = h + 1
+    square_into(mut out, at, list.slice(a, 0, h))
+    square_into(mut out, at + 4 * h, list.slice(a, 2 * h, n))
+    let mut x: List[u64] = list.filled(3 * wide, 0)
+    let _ = toom.evaluate(mut x, a, h)
+    let mut one: List[u64] = list.filled(2 * wide, 0)
+    let mut minus: List[u64] = list.filled(2 * wide, 0)
+    let mut two: List[u64] = list.filled(2 * wide, 0)
+    square_into(mut one, 0, list.slice(x, 0, wide))
+    square_into(mut minus, 0, list.slice(x, wide, 2 * wide))
+    square_into(mut two, 0, list.slice(x, 2 * wide, 3 * wide))
+    toom.interpolate(mut out, at, at + 2 * n, h, mut one, mut minus, mut two, false)
 }
 
 // Forms each product of two different words once, then doubles their sum and

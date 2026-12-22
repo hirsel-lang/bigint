@@ -1,0 +1,185 @@
+// The linear steps of Toom-3 products. A factor is cut into three pieces of h
+// words, a polynomial of degree two in 2^(64 * h). Its product with another has
+// degree four, and its values at 0, 1, -1, 2 and infinity determine it. The
+// order of the interpolation is Bodrato's.
+
+const THIRD: u64 = 12297829382473034411
+
+// Writes the values of x at 1, -1 and 2 over e, h + 1 words each, and returns
+// whether the one at -1, written without its sign, is negative.
+pkg fn evaluate(mut e: List[u64], x: List[u64], h: u64) -> bool noalloc {
+    let wide = h + 1
+    let top = list.len(x) - 2 * h
+    let mut c0 = false
+    let mut c1 = false
+    let mut c2 = false
+    let mut b0 = false
+    let mut b1 = false
+    let mut last = 0u64
+    for k in 0u64 .. h {
+        let low = x[k]
+        let middle = x[h + k]
+        let high = if k < top {
+            x[2 * h + k]
+        } else {
+            0
+        }
+        let (ends, d0) = int.add_carry(low, high, c0)
+        let (one, d1) = int.add_carry(ends, middle, c1)
+        let (minus, a0) = int.sub_borrow(ends, middle, b0)
+        // x(2) = 2 * (x(1) + high) - low.
+        let (more, d2) = int.add_carry(one, high, c2)
+        let (two, a1) = int.sub_borrow((more << 1) | (last >> 63), low, b1)
+        e[k] = one
+        e[wide + k] = minus
+        e[2 * wide + k] = two
+        c0 = d0
+        c1 = d1
+        c2 = d2
+        b0 = a0
+        b1 = a1
+        last = more
+    }
+    let over = one_if(c0)
+    let one = over + one_if(c1)
+    e[h] = one
+    e[2 * wide + h] = (((one + one_if(c2)) << 1) | (last >> 63)) - one_if(b1)
+    let negative = b0 && !c0
+    if negative {
+        let mut borrow = false
+        for k in wide .. wide + h {
+            let (d, c) = int.sub_borrow(0, e[k], borrow)
+            e[k] = d
+            borrow = c
+        }
+        e[wide + h] = 0
+    } else {
+        e[wide + h] = over - one_if(b0)
+    }
+    negative
+}
+
+fn one_if(c: bool) -> u64 noalloc {
+    if c {
+        1
+    } else {
+        0
+    }
+}
+
+// Finishes the product in the words of out from at to end, which hold its
+// lowest coefficient, 2 * h zeros and its highest one, from its values at 1, -1
+// and 2, of 2 * h + 2 words. The one at -1 is without its sign.
+pkg fn interpolate(
+    mut out: List[u64],
+    at: u64,
+    end: u64,
+    h: u64,
+    mut one: List[u64],
+    mut minus: List[u64],
+    mut two: List[u64],
+    negative: bool,
+) noalloc {
+    let n = 2 * h + 2
+    // Subtracts the value at -1 as its complement plus one.
+    let flip = if negative {
+        0
+    } else {
+        int.U64_MAX
+    }
+    let mut c0 = !negative
+    let mut c1 = !negative
+    let mut b0 = false
+    let mut b1 = false
+    let mut b2 = false
+    let mut owed = 0u64
+    let mut half = 0u64
+    let mut rest = 0u64
+    // With c0 to c4 the coefficients, from here
+    //   minus = (v(1) - v(-1)) / 2 = c1 + c3
+    //   one = v(1) - c0 = c1 + c2 + c3 + c4
+    //   two = ((v(2) - v(-1)) / 3 - one) / 2 = c3 + 2 * c4
+    for k in 0u64 .. n {
+        let y = minus[k] ^ flip
+        let (x, d0) = int.add_carry(two[k], y, c0)
+        let (z, a0) = int.sub_borrow(x, owed, b0)
+        let third = int.wrapping_mul(z, THIRD)
+        let (carried, _) = int.mul_wide(third, 3)
+        let (u, d1) = int.add_carry(one[k], y, c1)
+        let low = if k < n - 2 {
+            out[at + k]
+        } else {
+            0
+        }
+        let (v, a1) = int.sub_borrow(one[k], low, b1)
+        let (w, a2) = int.sub_borrow(third, v, b2)
+        one[k] = v
+        if k > 0 {
+            minus[k - 1] = (half >> 1) | (u << 63)
+            two[k - 1] = (rest >> 1) | (w << 63)
+        }
+        c0 = d0
+        c1 = d1
+        b0 = a0
+        b1 = a1
+        b2 = a2
+        owed = carried
+        half = u
+        rest = w
+    }
+    minus[n - 1] = half >> 1
+    two[n - 1] = rest >> 1
+    // one = one - minus - c4 = c2, two = two - 2 * c4 = c3 and
+    // minus = minus - two = c1.
+    let four = at + 4 * h
+    let mut last = 0u64
+    let mut b3 = false
+    b0 = false
+    b1 = false
+    b2 = false
+    for k in 0u64 .. n {
+        let high = if four + k < end {
+            out[four + k]
+        } else {
+            0
+        }
+        let odd = minus[k]
+        let (x, a0) = int.sub_borrow(one[k], odd, b0)
+        let (c2, a1) = int.sub_borrow(x, high, b1)
+        let (c3, a2) = int.sub_borrow(two[k], (high << 1) | (last >> 63), b2)
+        let (low, a3) = int.sub_borrow(odd, c3, b3)
+        one[k] = c2
+        two[k] = c3
+        minus[k] = low
+        b0 = a0
+        b1 = a1
+        b2 = a2
+        b3 = a3
+        last = high
+    }
+    add(mut out, at + h, end, minus)
+    add(mut out, at + 2 * h, end, one)
+    add(mut out, at + 3 * h, end, two)
+}
+
+// Adds x into the words of out from at to end, past which x is zero and no
+// carry leaves.
+fn add(mut out: List[u64], at: u64, end: u64, x: List[u64]) noalloc {
+    let mut carry = false
+    let mut k = at
+    for y in x {
+        if k == end {
+            return
+        }
+        let (s, c) = int.add_carry(out[k], y, carry)
+        out[k] = s
+        carry = c
+        k = int.wrapping_add(k, 1)
+    }
+    while carry && k < end {
+        let (s, c) = int.add_carry(out[k], 0, carry)
+        out[k] = s
+        carry = c
+        k += 1
+    }
+}
