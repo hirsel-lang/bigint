@@ -137,8 +137,6 @@ pkg fn cmp(a: List[u64], b: List[u64]) -> Order {
     Equal
 }
 
-// ---- Rows ----
-
 // Adds b into the words of a from at and returns the carry out of them.
 fn add_into(mut a: List[u64], at: u64, b: List[u64]) -> bool noalloc {
     let mut carry = false
@@ -276,8 +274,6 @@ fn add_four_rows(
     a[k + 3] = s3
 }
 
-// ---- Sums ----
-
 pkg fn add_assign(mut a: List[u64], b: List[u64]) {
     let have = list.len(a)
     let need = list.len(b)
@@ -312,8 +308,6 @@ pkg fn sub(a: List[u64], b: List[u64]) -> List[u64] {
     sub_assign(mut out, b)
     out
 }
-
-// ---- Word operands ----
 
 // a = a * m + c.
 pkg fn mul_add_word(mut a: List[u64], m: u64, c: u64) {
@@ -551,8 +545,6 @@ fn shift_out(mut a: List[u64], s: u64) -> bool {
     normalize(mut a)
     true
 }
-
-// ---- Products ----
 
 // Adds a * b into the words of out from at. The len(a) + len(b) words there
 // are zero.
@@ -897,8 +889,6 @@ pkg fn mul(a: List[u64], b: List[u64]) -> List[u64] {
     out
 }
 
-// ---- Quotients that fit a word ----
-
 fn word_or_zero(a: List[u64], i: u64) -> u64 {
     if i < list.len(a) {
         a[i]
@@ -1046,8 +1036,6 @@ pkg fn quotient_small(u: List[u64], v: List[u64]) -> Option[u32] {
     let mut r = dup(u)
     int.try_narrow(div_rem_narrow(mut r, v))
 }
-
-// ---- Long division ----
 
 // A divisor of at least two words shifted so its top bit is set, with its top
 // two words and their reciprocal floor((2^192 - 1) / (top * 2^64 + next)) - 2^64.
@@ -1304,8 +1292,6 @@ pkg fn rem_in_place(mut u: List[u64], v: List[u64]) {
     }
 }
 
-// ---- Bits ----
-
 pkg fn bit_len(a: List[u64]) -> u64 {
     let n = list.len(a)
     if n == 0 {
@@ -1390,8 +1376,6 @@ pkg fn trailing_zeros(a: List[u64]) -> Option[u64] {
 pkg fn bit(a: List[u64], i: u64) -> bool {
     (word_or_zero(a, i / 64) >> (i % 64)) & 1 != 0
 }
-
-// ---- Text ----
 
 fn is_power_of_two_radix(radix: u32) -> bool {
     radix & (radix - 1) == 0
@@ -1716,8 +1700,6 @@ fn parse_bits(s: Bytes, start: u64, radix: u32) -> Option[List[u64]] {
     normalize(mut out)
     Some(out)
 }
-
-// ---- Bytes ----
 
 pkg fn from_be_bytes(b: Bytes) -> List[u64] {
     let mut out = be_words(b)

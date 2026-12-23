@@ -1,6 +1,6 @@
 # Hirsel bigint
 
-`hirsel.ai/bigint@1.1.0` adds arbitrary-precision integers to Hirsel:
+`hirsel.ai/bigint@1.1.1` adds arbitrary-precision integers to Hirsel:
 `BigUint` for unsigned values and `BigInt` for signed ones. It depends only on
 toolchain `std@1` and has no authority: no files, network, clock or
 environment.

@@ -224,8 +224,6 @@ pub fn lcm(a: BigInt, b: BigInt) -> biguint.BigUint {
     biguint.lcm(a.mag, b.mag)
 }
 
-// ---- Bits, as an infinite two's complement ----
-
 /// x * 2^n, or TooLarge beyond MAX_BITS bits.
 pub fn shl(x: BigInt, n: u64) -> Result[BigInt, Error] {
     let m = biguint.shl(x.mag, n)?
@@ -287,8 +285,6 @@ pub fn bit_len(x: BigInt) -> u64 {
     biguint.bit_len(x.mag)
 }
 
-// ---- Text ----
-
 /// Parses an optional + or - sign and one or more digits in radix 2 to 36.
 /// "-0" is zero.
 pub fn from_str_radix(s: String, radix: u32) -> Result[BigInt, Error] {
@@ -336,8 +332,6 @@ pub fn from_hex(s: String) -> Result[BigInt, Error] {
 pub fn to_hex(x: BigInt) -> String {
     text(x, 16)
 }
-
-// ---- Two's complement bytes ----
 
 fn signed_len(x: BigInt) -> u64 {
     // Bits of x or of -x - 1, plus a sign bit.

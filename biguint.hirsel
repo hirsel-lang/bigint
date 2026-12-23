@@ -101,8 +101,6 @@ pub fn max(a: BigUint, b: BigUint) -> BigUint {
     }
 }
 
-// ---- Arithmetic ----
-
 pub fn add(a: BigUint, b: BigUint) -> BigUint {
     BigUint(limbs: limbs.add(a.limbs, b.limbs))
 }
@@ -184,8 +182,6 @@ pub fn rem(a: BigUint, b: BigUint) -> Result[BigUint, bigint.Error] {
     limbs.rem_in_place(mut r, b.limbs)
     Ok(BigUint(limbs: r))
 }
-
-// ---- Word operands ----
 
 pub fn add_u32(a: BigUint, x: u32) -> BigUint {
     let mut out = clone(a)
@@ -394,8 +390,6 @@ pub fn div_rem_u64_assign(mut a: BigUint, d: u64) -> Result[u64, bigint.Error] {
     Ok(limbs.div_rem_word(mut a.limbs, d))
 }
 
-// ---- Bits ----
-
 /// The number of significant bits, 0 for zero.
 pub fn bit_len(a: BigUint) -> u64 {
     limbs.bit_len(a.limbs)
@@ -469,8 +463,6 @@ pub fn bitxor(a: BigUint, b: BigUint) -> BigUint {
     limbs.normalize(mut out)
     BigUint(limbs: out)
 }
-
-// ---- Number theory ----
 
 /// a^e by square-and-multiply, or TooLarge when the result would exceed
 /// bigint.MAX_BITS bits. 0^0 is 1.
@@ -608,8 +600,6 @@ pub fn isqrt(a: BigUint) -> BigUint {
     BigUint(limbs: x)
 }
 
-// ---- Text ----
-
 pkg fn check_radix(radix: u32) -> Result[(), bigint.Error] {
     if radix < 2 || radix > 36 {
         return Error(InvalidRadix)
@@ -661,8 +651,6 @@ pub fn to_hex(a: BigUint) -> String {
     limbs.push_radix(mut out, a.limbs, 16)
     ascii(take out)
 }
-
-// ---- Bytes ----
 
 pub fn from_be_bytes(b: Bytes) -> BigUint {
     BigUint(limbs: limbs.from_be_bytes(b))

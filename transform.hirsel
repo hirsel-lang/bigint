@@ -140,8 +140,6 @@ fn inverse_root(r: Roots, j: u64) -> Factor noalloc {
     Factor(w: r.field.p - r.w[mirror], ratio: ~r.ratio[mirror])
 }
 
-// ---- Transforms ----
-
 // Splits the 2 * half points of x from at once.
 fn split_two(mut x: List[u64], at: u64, half: u64, a: Factor, p: u64) noalloc {
     let twice = 2 * p
@@ -317,8 +315,6 @@ fn backward(mut x: List[u64], at: u64, m: u64, j: u64, r: Roots) noalloc {
         count /= 4
     }
 }
-
-// ---- Products ----
 
 // How a product is cut: points of bits bits, and a transform modulo x^m - 1
 // that with tail also has the residue modulo x^(m/2) - root 2 for the part of
