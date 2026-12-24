@@ -46,30 +46,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          path: source
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: hirsel-lang/testing
-          ref: e5cdc5b55c300f0ea3665cba276db0fedf40c428
+          ref: 01623f763fbc132beea6a807c351153bb344147f
           path: ci-testing
           persist-credentials: false
       - uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@cb2721d8d03a49262cef300103c831ff777bc34f
         with:
           seed: bootstrap-f6e2ac89
           sha256: 2f310795e2eb3fce91500b24ed748910ea4832680ce69d81d5a9fe9891bf8eb1
-      - name: Build the consumer check
-        working-directory: ci-testing/tools/consumer
-        run: hirsel build . --frozen --grant LaunchDir=consumer -o check-tool
-      - name: Pack and stage the archive
+      - name: Run the packed consumer and check its authority
         run: |
-          hirsel pack . --frozen -o examples/consumer/bigint.hpkg > examples/consumer/BIGINT.pack
-          ./ci-testing/tools/consumer/check-tool --hirsel-dir=consumer "$GITHUB_WORKSPACE/examples/consumer" -- stage BIGINT
-      - name: Lock, build, run and audit the consumer
-        working-directory: examples/consumer
-        run: |
-          hirsel lock .
+          cp -r source/examples/consumer consumer
+          hirsel pack source --frozen -o consumer/bigint.hpkg > consumer/packed.txt
+          cd consumer
+          hirsel add bigint.hpkg
           hirsel build . --frozen -o check-consumer
           ./check-consumer
           hirsel audit . --frozen --json > audit.json
-      - name: Check the audit
-        run: ./ci-testing/tools/consumer/check-tool --hirsel-dir=consumer "$GITHUB_WORKSPACE/examples/consumer" -- audit bigint
+          cd ..
+          hirsel run ci-testing/tools/consumer --frozen --dir consumer -- bigint
