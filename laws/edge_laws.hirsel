@@ -294,3 +294,83 @@ fn long_texts_where_the_conversions_split() {
         }
     }
 }
+
+fn check_power(
+    base: bigint.biguint.BigUint,
+    exp: bigint.biguint.BigUint,
+    modulus: bigint.biguint.BigUint,
+) {
+    let mut x = result.unwrap(bigint.biguint.rem(bigint.biguint.one(), modulus))
+    let mut b = result.unwrap(bigint.biguint.rem(base, modulus))
+    for k in 0u64 .. bigint.biguint.bit_len(exp) {
+        if bigint.biguint.bit(exp, k) {
+            x = result.unwrap(bigint.biguint.rem(bigint.biguint.mul(x, b), modulus))
+        }
+        b = result.unwrap(bigint.biguint.rem(bigint.biguint.mul(b, b), modulus))
+    }
+    assert(bigint.biguint.mod_pow(base, exp, modulus) == Ok(x))
+}
+
+@test
+fn window_powers_against_binary() {
+    for n in [1u64, 2u64, 3u64, 4u64, 32u64, 64u64, 129u64] {
+        let limit = power_of_two(n)
+        let odd = result.unwrap(bigint.biguint.sub_u64(limit, 59))
+        let even = less_one(odd)
+        let base = patterned(n + 2, n)
+        let e = patterned(5, n + 4)
+        for m in [clone(odd), clone(even), clone(limit), bigint.biguint.one()] {
+            check_power(base, e, m)
+            check_power(base, bigint.biguint.zero(), m)
+            check_power(base, bigint.biguint.one(), m)
+            check_power(bigint.biguint.zero(), e, m)
+        }
+        check_power(less_one(odd), u("65537"), odd)
+        check_power(base, patterned(n, 113), odd)
+    }
+    for k in 0u64 .. 32 {
+        check_power(u("3"), bigint.biguint.from_u64(k), u("9"))
+        check_power(
+            u("18446744073709551614"),
+            bigint.biguint.from_u64(k),
+            u("18446744073709551615"),
+        )
+    }
+}
+
+@test
+fn products_against_schoolbook() {
+    for n in [31u64, 32u64, 33u64, 63u64, 64u64, 65u64, 109u64, 110u64, 128u64] {
+        for m in [n, n + 1, 2 * n - 1, 3 * n + 31] {
+            let x = patterned(2 * n, 987)
+            let y = patterned(2 * m, 123)
+            let a = bigint.biguint.to_limbs(x)
+            let b = bigint.biguint.to_limbs(y)
+            let mut product: List[u32] = list.filled(list.len(a) + list.len(b), 0)
+            for j in 0u64 .. list.len(b) {
+                let mut carry = 0u64
+                let v: u64 = int.widen(b[j])
+                for i in 0u64 .. list.len(a) {
+                    let u: u64 = int.widen(a[i])
+                    let sum = u * v + int.widen(product[i + j]) + carry
+                    product[i + j] = int.truncate(sum)
+                    carry = sum >> 32
+                }
+                product[list.len(a) + j] = int.narrow(carry)
+            }
+            assert(bigint.biguint.mul(x, y) == bigint.biguint.from_limbs(product))
+        }
+    }
+}
+
+@test
+fn round_trip_all_radices() {
+    for n in [0u64, 1u64, 2u64, 3u64, 8u64, 33u64, 65u64, 129u64] {
+        for x in [patterned(n, 79), power_of_two(n), less_one(power_of_two(n))] {
+            for r in 2u32 .. 37 {
+                let text = result.unwrap(bigint.biguint.to_str_radix(x, r))
+                assert(bigint.biguint.from_str_radix(text, r) == Ok(clone(x)))
+            }
+        }
+    }
+}

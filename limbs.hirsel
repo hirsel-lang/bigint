@@ -31,7 +31,7 @@ const DIVISION: u64 = 24
 
 // Runs of more than twice this many chunks split to print and to parse, into
 // runs of at most this many.
-const PRINT: u64 = 32
+const PRINT: u64 = 16
 
 const PARSE: u64 = 128
 
@@ -420,8 +420,7 @@ pkg fn rem_word(a: List[u64], d: u64) -> u64 {
 
 // The inverse of odd d modulo 2^64. d * d = 1 (mod 8) gives three correct
 // low bits, and each Newton step doubles them.
-fn inverse_word(d: u32) -> u64 {
-    let w: u64 = int.widen(d)
+fn inverse_word(w: u64) -> u64 {
     let mut x = w
     for _ in 0u64 .. 5 {
         x = int.wrapping_mul(x, int.wrapping_sub(2, int.wrapping_mul(w, x)))
@@ -466,7 +465,7 @@ pkg fn lin_div_exact(
     let shift: u64 = int.widen(int.trailing_zeros(d))
     let odd = d >> int.trailing_zeros(d)
     let oo: u64 = int.widen(odd)
-    let inv = inverse_word(odd)
+    let inv = inverse_word(int.widen(odd))
     let w00: u64 = int.widen(m00)
     let w01: u64 = int.widen(m01)
     let w10: u64 = int.widen(m10)
@@ -546,6 +545,41 @@ fn shift_out(mut a: List[u64], s: u64) -> bool {
     true
 }
 
+// Temporary products occupy the tail after the result. A balanced path
+// nests one half-size product per level, an unbalanced one first needs
+// room for a full product of two short factors.
+fn product_buffer(n: u64, an: u64, bn: u64) -> List[u64] {
+    let short = order.min(an, bn)
+    if short < KARATSUBA {
+        return list.filled(n, 0)
+    }
+    let long = order.max(an, bn)
+    let extra = if short <= (long + 1) / 2 {
+        4 * short
+    } else {
+        2 * long
+    }
+    let mut out: List[u64] = list.with_capacity(n + extra + 8)
+    list.fill(mut out, n, 0)
+    out
+}
+
+fn add_within(mut out: List[u64], dst: u64, src: u64, count: u64, end: u64) noalloc {
+    let mut carry = false
+    for i in 0u64 .. count {
+        let (word, c) = int.add_carry(out[dst + i], out[src + i], carry)
+        out[dst + i] = word
+        carry = c
+    }
+    let mut i = dst + count
+    while carry && i < end {
+        let word = int.wrapping_add(out[i], 1)
+        out[i] = word
+        carry = word == 0
+        i += 1
+    }
+}
+
 // Adds a * b into the words of out from at. The len(a) + len(b) words there
 // are zero.
 fn mul_into(mut out: List[u64], at: u64, a: List[u64], b: List[u64]) {
@@ -581,9 +615,12 @@ fn mul_into(mut out: List[u64], at: u64, a: List[u64], b: List[u64]) {
             } else {
                 off + bn
             }
-            let mut part: List[u64] = list.filled(end - off + bn, 0)
-            mul_into(mut part, 0, list.slice(a, off, end), b)
-            let _ = add_into(mut out, at + off, part)
+            let part = list.len(out)
+            let count = end - off + bn
+            list.fill(mut out, count, 0)
+            mul_into(mut out, part, list.slice(a, off, end), b)
+            add_within(mut out, at + off, part, count, at + an + bn)
+            list.truncate(mut out, part)
             off = end
         }
         return
@@ -595,27 +632,31 @@ fn mul_into(mut out: List[u64], at: u64, a: List[u64], b: List[u64]) {
     mul_into(mut out, at, a0, b0)
     mul_into(mut out, at + 2 * half, a1, b1)
     // a0*b1 + a1*b0 = a0*b0 + a1*b1 - (a0 - a1)(b0 - b1).
-    let (da, a_less) = distance(a0, a1)
-    let (db, b_less) = distance(b0, b1)
-    let mut mid: List[u64] = list.filled(2 * half + 1, 0)
-    mul_into(mut mid, 0, da, db)
+    let mut differences: List[u64] = list.with_capacity(2 * half)
+    let a_less = distance(mut differences, a0, a1)
+    let b_less = distance(mut differences, b0, b1)
+    let mid = list.len(out)
+    let count = 2 * half
+    let end = mid + count + 1
+    list.fill(mut out, count + 1, 0)
+    mul_into(mut out, mid, list.slice(differences, 0, half), list.slice(differences, half, count))
     if a_less == b_less {
-        take_from(mut mid, list.slice(out, at, at + 2 * half))
-    } else if add_into(mut mid, 0, list.slice(out, at, at + 2 * half)) {
-        carry_within(mut mid, 2 * half)
-    }
-    if add_into(mut mid, 0, list.slice(out, at + 2 * half, at + an + bn)) {
-        carry_within(mut mid, an + bn - 2 * half)
-    }
-    let width = an + bn - half
-    let kept = if width < 2 * half + 1 {
-        width
+        let mut borrow = false
+        for i in 0u64 .. count {
+            let (word, c) = int.sub_borrow(out[at + i], out[mid + i], borrow)
+            out[mid + i] = word
+            borrow = c
+        }
+        if borrow {
+            out[mid + count] = int.U64_MAX
+        }
     } else {
-        2 * half + 1
+        add_within(mut out, mid, at, count, end)
     }
-    if add_into(mut out, at + half, list.slice(mid, 0, kept)) {
-        carry_within(mut out, at + half + kept)
-    }
+    add_within(mut out, mid, at + count, an + bn - count, end)
+    let kept = order.min(an + bn - half, count + 1)
+    add_within(mut out, at + half, mid, kept, at + an + bn)
+    list.truncate(mut out, mid)
 }
 
 // Adds a * b by Toom-3 with pieces of h words, of which both factors have more
@@ -630,9 +671,9 @@ fn mul_thirds(mut out: List[u64], at: u64, a: List[u64], b: List[u64], h: u64) {
     let mut y: List[u64] = list.filled(3 * wide, 0)
     let x_less = toom.evaluate(mut x, a, h)
     let y_less = toom.evaluate(mut y, b, h)
-    let mut one: List[u64] = list.filled(2 * wide, 0)
-    let mut minus: List[u64] = list.filled(2 * wide, 0)
-    let mut two: List[u64] = list.filled(2 * wide, 0)
+    let mut one = product_buffer(2 * wide, wide, wide)
+    let mut minus = product_buffer(2 * wide, wide, wide)
+    let mut two = product_buffer(2 * wide, wide, wide)
     mul_into(mut one, 0, list.slice(x, 0, wide), list.slice(y, 0, wide))
     mul_into(mut minus, 0, list.slice(x, wide, 2 * wide), list.slice(y, wide, 2 * wide))
     mul_into(mut two, 0, list.slice(x, 2 * wide, 3 * wide), list.slice(y, 2 * wide, 3 * wide))
@@ -684,23 +725,23 @@ fn carry_within(mut a: List[u64], at: u64) noalloc {
 }
 
 // |x - y| in len(x) words for len(y) <= len(x), and whether x < y.
-fn distance(x: List[u64], y: List[u64]) -> (List[u64], bool) {
+fn distance(mut out: List[u64], x: List[u64], y: List[u64]) -> bool {
+    let at = list.len(out)
     let n = list.len(x)
-    let mut out: List[u64] = list.with_capacity(n)
     let xn = significant(x)
     let yn = significant(y)
     let less = cmp(list.slice(x, 0, xn), list.slice(y, 0, yn)) == Less
     if less {
         list.append(mut out, y)
         list.fill(mut out, n - list.len(y), 0)
-        let _ = sub_from(mut out, 0, x)
+        let _ = sub_from(mut out, at, x)
     } else {
         list.append(mut out, x)
-        if sub_from(mut out, 0, y) {
-            borrow_from(mut out, list.len(y))
+        if sub_from(mut out, at, y) {
+            borrow_from(mut out, at + list.len(y))
         }
     }
-    (out, less)
+    less
 }
 
 fn mul_rows(mut out: List[u64], at: u64, a: List[u64], b: List[u64]) noalloc {
@@ -748,7 +789,8 @@ fn square_into(mut out: List[u64], at: u64, a: List[u64]) {
     square_into(mut out, at, a0)
     square_into(mut out, at + 2 * half, a1)
     // 2 * a0 * a1 = a0^2 + a1^2 - (a0 - a1)^2.
-    let (d, _) = distance(a0, a1)
+    let mut d: List[u64] = list.with_capacity(half)
+    let _ = distance(mut d, a0, a1)
     let mut mid: List[u64] = list.filled(2 * half + 1, 0)
     square_into(mut mid, 0, d)
     take_from(mut mid, list.slice(out, at, at + 2 * half))
@@ -883,7 +925,7 @@ pkg fn mul(a: List[u64], b: List[u64]) -> List[u64] {
     if an == 1 && bn == 1 {
         return word_product(a[0], b[0])
     }
-    let mut out: List[u64] = list.filled(an + bn, 0)
+    let mut out = product_buffer(an + bn, an, bn)
     mul_into(mut out, 0, a, b)
     normalize(mut out)
     out
@@ -1107,7 +1149,7 @@ fn div_window(mut u: List[u64], at: u64, d: Divisor, n: u64, mut q: List[u64], q
     } else {
         div_window(mut u, at + low, d, m, mut q, qat, m)
     }
-    let mut product: List[u64] = list.filled(n, 0)
+    let mut product = product_buffer(n, m, n - m)
     mul_into(mut product, 0, list.slice(q, qat, qat + m), list.slice(d.words, dn - n, dn - m))
     if !sub_from(mut u, at, product) {
         return
@@ -1290,6 +1332,103 @@ pkg fn rem_in_place(mut u: List[u64], v: List[u64]) {
         let (_, r) = div_rem_long(u, v)
         u = r
     }
+}
+
+// Cancel n low words using -m[0]^-1. For a product below m^2, the
+// remaining high half is below 2m, so one subtraction suffices.
+fn montgomery_reduce(mut t: List[u64], m: List[u64], factor: u64) {
+    let n = list.len(m)
+    list.fill(mut t, 2 * n + 1 - list.len(t), 0)
+    for i in 0u64 .. n {
+        let q = int.wrapping_mul(t[i], factor)
+        let carry = add_row(mut t, i, m, q)
+        let (word, overflow) = int.add_carry(t[i + n], carry, false)
+        t[i + n] = word
+        if overflow {
+            carry_within(mut t, i + n + 1)
+        }
+    }
+    list.copy_within(mut t, n, 0, n + 1)
+    list.truncate(mut t, n + 1)
+    normalize(mut t)
+    if cmp(t, m) != Less {
+        sub_assign(mut t, m)
+    }
+}
+
+fn montgomery_product(
+    mut t: List[u64],
+    a: List[u64],
+    b: List[u64],
+    m: List[u64],
+    factor: u64,
+    squaring: bool,
+) {
+    if list.len(a) < KARATSUBA_SQUARE && list.len(b) < KARATSUBA_SQUARE {
+        list.clear(mut t)
+        list.fill(mut t, list.len(a) + list.len(b), 0)
+        if squaring && list.len(a) >= SQUARE {
+            square_rows(mut t, 0, a)
+        } else {
+            mul_rows(mut t, 0, a, b)
+        }
+    } else {
+        t = if squaring {
+            square(a)
+        } else {
+            mul(a, b)
+        }
+    }
+    montgomery_reduce(mut t, m, factor)
+}
+
+pkg fn montgomery_pow(base: List[u64], exp: List[u64], m: List[u64]) -> List[u64] {
+    let n = list.len(m)
+    let factor = int.wrapping_sub(0, inverse_word(m[0]))
+    let mut first = shl(base, 64 * n)
+    rem_in_place(mut first, m)
+    let bits = bit_len(exp)
+    let mut powers: List[List[u64]] = list.with_capacity(16)
+    list.push(mut powers, list.new())
+    list.push(mut powers, take first)
+    let mut largest = 1u64
+    let mut shift = 0u64
+    while shift < bits && largest < 15 {
+        largest = order.max(largest, bits_at(exp, shift) & 15)
+        shift += 4
+    }
+    for i in 2u64 .. largest + 1 {
+        let mut p: List[u64] = list.with_capacity(2 * n + 1)
+        let j = if (i & 1) == 0 {
+            i / 2
+        } else {
+            i - 1
+        }
+        let k = if (i & 1) == 0 {
+            j
+        } else {
+            1
+        }
+        montgomery_product(mut p, powers[j], powers[k], m, factor, j == k)
+        list.push(mut powers, take p)
+    }
+    let mut i = (bits - 1) & ~3u64
+    let mut acc = dup(powers[bits_at(exp, i)])
+    let mut work: List[u64] = list.with_capacity(2 * n + 1)
+    while i != 0 {
+        i -= 4
+        for _ in 0u64 .. 4 {
+            montgomery_product(mut work, acc, acc, m, factor, true)
+            work = replace(mut acc, take work)
+        }
+        let digit = bits_at(exp, i) & 15
+        if digit != 0 {
+            montgomery_product(mut work, acc, powers[digit], m, factor, false)
+            work = replace(mut acc, take work)
+        }
+    }
+    montgomery_reduce(mut acc, m, factor)
+    acc
 }
 
 pkg fn bit_len(a: List[u64]) -> u64 {
@@ -1492,83 +1631,61 @@ fn to_chunks(a: List[u64], base: u64) -> List[u64] {
     out
 }
 
-fn digit_char(d: u64) -> u8 {
-    let x: u8 = int.narrow(d)
-    if x < 10 {
-        b'0' + x
-    } else {
-        b'a' + x - 10
-    }
-}
-
 const HUNDRED_MILLION: u64 = 100000000
 
-// The eight decimal digits of x < 10^8 as ASCII, the first in the low byte.
-// Each step splits every lane in two by a multiply and shift that is exact
-// for the lane's range.
-fn eight_digits(x: u64) -> u64 noalloc {
-    let high = x / 10000
-    let fours = high | (int.wrapping_sub(x, int.wrapping_mul(high, 10000)) << 32)
-    let hundreds = (int.wrapping_mul(fours, 5243) >> 19) & 0x7f0000007f
-    let twos = hundreds | (int.wrapping_sub(fours, int.wrapping_mul(hundreds, 100)) << 16)
-    let tens = (int.wrapping_mul(twos, 103) >> 10) & 0xf000f000f000f
-    let ones = int.wrapping_sub(twos, int.wrapping_mul(tens, 10))
-    tens | (ones << 8) | 0x3030303030303030
-}
-
-// Writes x over the digits zeros of out from at.
-fn put_chunk(mut out: Bytes, at: u64, digits: u64, x: u64, radix: u32) {
-    let r: u64 = int.widen(radix)
-    let mut rest = x
-    let mut i = at + digits
-    if radix == 10 {
-        let high = x / HUNDRED_MILLION
-        let top = high / HUNDRED_MILLION
-        list.set_word_le(mut out, i - 8, eight_digits(x - high * HUNDRED_MILLION))
-        list.set_word_le(mut out, i - 16, eight_digits(high - top * HUNDRED_MILLION))
-        i -= 16
-        rest = top
+pkg fn radix_text(a: List[u64], radix: u32, negative: bool) -> String {
+    if list.is_empty(a) {
+        return "0"
     }
-    while rest != 0 {
-        i -= 1
-        out[i] = digit_char(rest % r)
-        rest = rest / r
-    }
-}
-
-// Appends the radix digits of a normalized magnitude to out.
-pkg fn push_radix(mut out: Bytes, a: List[u64], radix: u32) {
-    if list.len(a) == 0 {
-        list.push(mut out, b'0')
-        return
+    let sign: u64 = if negative {
+        1
+    } else {
+        0
     }
     if is_power_of_two_radix(radix) {
         let width: u64 = int.widen(int.trailing_zeros(radix))
-        let mut k = (bit_len(a) + width - 1) / width
-        let mask: u64 = int.widen(radix - 1)
-        list.reserve(mut out, k)
-        while k > 0 {
-            k -= 1
-            list.push(mut out, digit_char(bits_at(a, k * width) & mask))
+        let digits = (bit_len(a) + width - 1) / width
+        let mut out = string.with_capacity(sign + digits)
+        if negative {
+            string.push_char(mut out, '-')
         }
-        return
+        if radix == 16 {
+            let top = list.len(a) - 1
+            string.push(mut out, "\(a[top]:x)")
+            if top != 0 {
+                let mut raw: Bytes = list.filled(8 * top, 0)
+                for i in 0u64 .. top {
+                    list.set_word_be(mut raw, 8 * i, a[top - 1 - i])
+                }
+                string.push(mut out, "\(raw:x)")
+            }
+            return take out
+        }
+        let count = 64 / width
+        let mut left = digits
+        while left > 0 {
+            let size = (left - 1) % count + 1
+            left -= size
+            let word = bits_at(a, left * width)
+            let mask = int.U64_MAX >> (64 - size * width)
+            string.push_radix(mut out, word & mask, radix, size, '0')
+        }
+        return take out
     }
     let (digits, base) = chunk(radix)
     let chunks = to_chunks(a, base)
-    let start = list.len(out)
-    list.fill(mut out, list.len(chunks) * digits, b'0')
-    let end = list.len(out)
-    let mut at = end
-    for x in chunks {
-        at -= digits
-        put_chunk(mut out, at, digits, x, radix)
+    let mut i = list.len(chunks)
+    let mut out = string.with_capacity(sign + i * digits)
+    if negative {
+        string.push_char(mut out, '-')
     }
-    let mut first = start
-    while out[first] == b'0' {
-        first += 1
+    i -= 1
+    string.push_radix(mut out, chunks[i], radix, 0, '0')
+    while i != 0 {
+        i -= 1
+        string.push_radix(mut out, chunks[i], radix, digits, '0')
     }
-    list.copy_within(mut out, first, start, end - first)
-    list.truncate(mut out, start + end - first)
+    take out
 }
 
 // The value of at most leaf * 2^level chunks, normalized.
@@ -1594,7 +1711,7 @@ fn from_chunks(chunks: List[u64], s: Split, level: u64) -> List[u64] {
         return rest
     }
     let p = view s.powers[below]
-    let mut out: List[u64] = list.filled(width(p) + list.len(high), 0)
+    let mut out = product_buffer(width(p) + list.len(high), list.len(high), list.len(p.words))
     mul_into(mut out, p.zeros, high, p.words)
     if add_into(mut out, 0, rest) {
         carry_within(mut out, list.len(rest))

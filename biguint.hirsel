@@ -498,7 +498,7 @@ pub fn pow(a: BigUint, e: u64) -> Result[BigUint, bigint.Error] {
     Ok(BigUint(limbs: result))
 }
 
-/// base^exp mod m by left-to-right square-and-multiply, or DivisionByZero
+/// base^exp mod m by fixed windows for odd moduli, or DivisionByZero
 /// when m is zero. Any power modulo 1 is 0.
 pub fn mod_pow(base: BigUint, exp: BigUint, m: BigUint) -> Result[BigUint, bigint.Error] {
     if list.len(m.limbs) == 0 {
@@ -507,8 +507,17 @@ pub fn mod_pow(base: BigUint, exp: BigUint, m: BigUint) -> Result[BigUint, bigin
     if is_one(m) {
         return Ok(zero())
     }
+    if is_zero(exp) {
+        return Ok(one())
+    }
     let mut b = limbs.dup(base.limbs)
     limbs.rem_in_place(mut b, m.limbs)
+    if list.is_empty(b) || is_one(exp) {
+        return Ok(of(take b))
+    }
+    if !is_even(m) {
+        return Ok(of(limbs.montgomery_pow(b, exp.limbs, m.limbs)))
+    }
     let mut result: List[u64] = limbs.from_u64(1)
     let mut i = limbs.bit_len(exp.limbs)
     while i > 0 {
@@ -620,16 +629,7 @@ pub fn from_str_radix(s: String, radix: u32) -> Result[BigUint, bigint.Error] {
 /// Lowercase digits in radix 2 to 36 with no prefix and no leading zeros.
 pub fn to_str_radix(a: BigUint, radix: u32) -> Result[String, bigint.Error] {
     check_radix(radix)?
-    let mut out: Bytes = list.new()
-    limbs.push_radix(mut out, a.limbs, radix)
-    Ok(ascii(take out))
-}
-
-pkg fn ascii(take b: Bytes) -> String {
-    match string.from_utf8(take b) {
-        Ok(s) => s,
-        Error(_) => fail("bigint: digits are ASCII"),
-    }
+    Ok(limbs.radix_text(a.limbs, radix, false))
 }
 
 pub fn from_decimal(s: String) -> Result[BigUint, bigint.Error] {
@@ -637,9 +637,7 @@ pub fn from_decimal(s: String) -> Result[BigUint, bigint.Error] {
 }
 
 pub fn to_decimal(a: BigUint) -> String {
-    let mut out: Bytes = list.new()
-    limbs.push_radix(mut out, a.limbs, 10)
-    ascii(take out)
+    limbs.radix_text(a.limbs, 10, false)
 }
 
 pub fn from_hex(s: String) -> Result[BigUint, bigint.Error] {
@@ -647,9 +645,7 @@ pub fn from_hex(s: String) -> Result[BigUint, bigint.Error] {
 }
 
 pub fn to_hex(a: BigUint) -> String {
-    let mut out: Bytes = list.new()
-    limbs.push_radix(mut out, a.limbs, 16)
-    ascii(take out)
+    limbs.radix_text(a.limbs, 16, false)
 }
 
 pub fn from_be_bytes(b: Bytes) -> BigUint {
