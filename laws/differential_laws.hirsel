@@ -55,27 +55,14 @@ fn bytes_hex(b: Bytes) -> String {
     if list.len(b) == 0 {
         return "_"
     }
-    let mut out = string.new()
-    for x in b {
-        string.push_uint(mut out, int.widen(x), 16, 2, '0')
-    }
-    out
+    std.hex.encode(b)
 }
 
 fn hex_bytes(s: String) -> Bytes {
-    let mut out: Bytes = list.new()
     if s == "_" {
-        return out
+        return list.new()
     }
-    let b = string.as_bytes(s)
-    let mut i = 0u64
-    while i < list.len(b) {
-        let hi = option.unwrap(int.ascii_digit(b[i], 16))
-        let lo = option.unwrap(int.ascii_digit(b[i + 1], 16))
-        list.push(mut out, hi * 16 + lo)
-        i += 2
-    }
-    out
+    result.unwrap(std.hex.decode_string(s))
 }
 
 @test
