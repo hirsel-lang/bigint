@@ -1334,6 +1334,161 @@ pkg fn rem_in_place(mut u: List[u64], v: List[u64]) {
     }
 }
 
+fn lehmer_word(x: u64, y: u64, a: u64, b: u64, carry: u64) -> (u64, u64) noalloc {
+    let (xh, xl) = int.mul_wide(x, a)
+    let (yh, yl) = int.mul_wide(y, b)
+    let (lo, borrow) = int.sub_borrow(xl, yl, false)
+    let (hi, _) = int.sub_borrow(xh, yh, borrow)
+    let (word, overflow) = int.add_carry(lo, carry, false)
+    let sign = int.wrapping_sub(0, carry >> 63)
+    let (next, _) = int.add_carry(hi, sign, overflow)
+    (word, next)
+}
+
+pkg fn lehmer_step(mut x: List[u64], mut y: List[u64]) -> bool {
+    let n = list.len(x)
+    if x[n - 1] < y[n - 1] {
+        return false
+    }
+    let s: u64 = int.widen(int.leading_zeros(x[n - 1]))
+    let mut xx = join(x[n - 1], x[n - 2], s)
+    let mut yy = join(y[n - 1], y[n - 2], s)
+    if xx <= yy {
+        return false
+    }
+    let mut u0 = 1u64
+    let mut v0 = 0u64
+    let mut u1 = 0u64
+    let mut v1 = 1u64
+    let mut flipped = false
+    while yy > MASK {
+        let q = xx / yy
+        let r = xx % yy
+        let v2 = v0 + q * v1
+        if r < v2 || yy - r < v1 + v2 {
+            break
+        }
+        let u2 = u0 + q * u1
+        xx = yy
+        yy = r
+        u0 = u1
+        v0 = v1
+        u1 = u2
+        v1 = v2
+        flipped = !flipped
+    }
+    if v0 == 0 {
+        return false
+    }
+    let mut c0 = 0u64
+    let mut c1 = 0u64
+    for i in 0u64 .. n {
+        let a = x[i]
+        let b = y[i]
+        let (p, pc) = if flipped {
+            lehmer_word(b, a, v0, u0, c0)
+        } else {
+            lehmer_word(a, b, u0, v0, c0)
+        }
+        let (q, qc) = if flipped {
+            lehmer_word(a, b, u1, v1, c1)
+        } else {
+            lehmer_word(b, a, v1, u1, c1)
+        }
+        x[i] = p
+        y[i] = q
+        c0 = pc
+        c1 = qc
+    }
+    normalize(mut x)
+    normalize(mut y)
+    true
+}
+
+fn mask_pow2(mut a: List[u64], bits: u64) {
+    let n = (bits + 63) / 64
+    if list.len(a) < n {
+        return
+    }
+    list.truncate(mut a, n)
+    a[n - 1] = a[n - 1] & (int.U64_MAX >> (64 * n - bits))
+    normalize(mut a)
+}
+
+pkg fn pow_mod_2k(base: List[u64], exp: List[u64], bits: u64) -> List[u64] {
+    if bits == 1 {
+        return from_u64(base[0] & 1)
+    }
+    let mut i = bit_len(exp) - 1
+    if bits <= 64 {
+        let mut word = base[0]
+        while i > 0 {
+            i -= 1
+            word = int.wrapping_mul(word, word)
+            if bit(exp, i) {
+                word = int.wrapping_mul(word, base[0])
+            }
+        }
+        return from_u64(word & (int.U64_MAX >> (64 - bits)))
+    }
+    let mut b = dup(list.slice(base, 0, order.min(list.len(base), (bits + 63) / 64)))
+    mask_pow2(mut b, bits)
+    let mut acc = dup(b)
+    while i > 0 && !list.is_empty(acc) {
+        i -= 1
+        acc = square(acc)
+        mask_pow2(mut acc, bits)
+        if bit(exp, i) {
+            acc = mul(acc, b)
+            mask_pow2(mut acc, bits)
+        }
+    }
+    acc
+}
+
+fn sub_pow2(a: List[u64], b: List[u64], bits: u64) -> List[u64] {
+    let n = (bits + 63) / 64
+    let mut out: List[u64] = list.with_capacity(n)
+    let mut borrow = false
+    for i in 0u64 .. n {
+        let (word, next) = int.sub_borrow(word_or_zero(a, i), word_or_zero(b, i), borrow)
+        list.push(mut out, word)
+        borrow = next
+    }
+    mask_pow2(mut out, bits)
+    out
+}
+
+fn inverse_pow2(odd: List[u64], bits: u64) -> List[u64] {
+    let mut inv = from_u64(inverse_word(odd[0]))
+    let mut precision = 64u64
+    while precision < bits {
+        precision = order.min(2 * precision, bits)
+        let n = order.min(list.len(odd), (precision + 63) / 64)
+        let product = mul(list.slice(odd, 0, n), inv)
+        let correction = sub_pow2(from_u64(2), product, precision)
+        inv = mul(inv, correction)
+        mask_pow2(mut inv, precision)
+    }
+    inv
+}
+
+pkg fn combine_pow2(mut residue: List[u64], even: List[u64], odd: List[u64], bits: u64) {
+    if bits <= 64 {
+        let diff = int.wrapping_sub(word_or_zero(even, 0), word_or_zero(residue, 0))
+        let factor = int.wrapping_mul(diff, inverse_word(odd[0]))
+        add_mul_word(mut residue, odd, factor & (int.U64_MAX >> (64 - bits)))
+        return
+    }
+    let diff = sub_pow2(even, residue, bits)
+    if list.is_empty(diff) {
+        return
+    }
+    let mut factor = mul(diff, inverse_pow2(odd, bits))
+    mask_pow2(mut factor, bits)
+    add_assign(mut residue, mul(odd, factor))
+}
+
 // Cancel n low words using -m[0]^-1. For a product below m^2, the
 // remaining high half is below 2m, so one subtraction suffices.
 fn montgomery_reduce(mut t: List[u64], m: List[u64], factor: u64) {

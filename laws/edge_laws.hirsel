@@ -9,6 +9,98 @@ fn i(s: String) -> bigint.BigInt {
 }
 
 @test
+fn even_powers_across_word_boundaries() {
+    let zero = bigint.biguint.zero()
+    let one = bigint.biguint.one()
+    for k in [1u64, 2u64, 63u64, 64u64, 65u64, 127u64, 128u64, 129u64, 257u64, 1024u64] {
+        let p = result.unwrap(bigint.biguint.shl(one, k))
+        let odd = bigint.biguint.add_u64(p, 1)
+        let balanced = result.unwrap(bigint.biguint.shl(odd, k))
+        let small_odd = bigint.biguint.mul_u32(p, 3)
+        let wide = result.unwrap(bigint.biguint.shl(less_one(power_of_two(13)), k))
+        let high_bit = bigint.biguint.shr(p, 1)
+        let low = bigint.biguint.bitand(patterned(k / 32 + 1, k + 17), less_one(p))
+        let mixed = bigint.biguint.bitor(bigint.biguint.bitor(high_bit, low), one)
+        let composite = result.unwrap(bigint.biguint.shl(mixed, k))
+        let exp = patterned(3, k)
+        let base = patterned(2 * (k / 32) + 6, k + 1)
+        for m in [clone(p), balanced, small_odd, wide, composite] {
+            for b in [clone(zero), clone(one), clone(base), clone(odd), clone(p), less_one(m)] {
+                check_power(b, zero, m)
+                check_power(b, one, m)
+                check_power(b, exp, m)
+            }
+            check_power(bigint.biguint.mul_u32(base, 2), u("17"), m)
+            check_power(m, exp, m)
+            check_power(bigint.biguint.add_u64(m, 1), exp, m)
+        }
+    }
+}
+
+fn check_gcd(a: bigint.biguint.BigUint, b: bigint.biguint.BigUint, scale: bigint.biguint.BigUint) {
+    let mut x = clone(a)
+    let mut y = clone(b)
+    while !bigint.biguint.is_zero(y) {
+        let r = result.unwrap(bigint.biguint.rem(x, y))
+        x = replace(mut y, take r)
+    }
+    let g = bigint.biguint.gcd(a, b)
+    assert(g == x)
+    assert(bigint.biguint.gcd(b, a) == g)
+    if !bigint.biguint.is_zero(g) {
+        assert(bigint.biguint.rem(a, g) == Ok(bigint.biguint.zero()))
+        assert(bigint.biguint.rem(b, g) == Ok(bigint.biguint.zero()))
+    }
+    let sa = bigint.biguint.mul(scale, a)
+    let sb = bigint.biguint.mul(scale, b)
+    assert(bigint.biguint.gcd(sa, sb) == bigint.biguint.mul(scale, g))
+}
+
+@test
+fn gcd_matches_euclid_and_scales() {
+    let z = bigint.biguint.zero()
+    let scale = bigint.biguint.add_u64(power_of_two(3), 27)
+    check_gcd(z, z, scale)
+    check_gcd(z, scale, scale)
+    check_gcd(bigint.biguint.add_u64(power_of_two(64), 1), u("3"), scale)
+    let b = bigint.biguint.add_u64(bigint.biguint.mul_u32(power_of_two(3), 4), int.U64_MAX)
+    let half = bigint.biguint.shr(b, 1)
+    for q in [0x3ffffffeu32, 0x3fffffffu32, 0x40000000u32] {
+        check_gcd(bigint.biguint.add(bigint.biguint.mul_u32(b, q), half), b, scale)
+    }
+    for n in [1u64, 2u64, 3u64, 4u64, 5u64, 8u64, 31u64, 32u64, 64u64, 128u64, 256u64] {
+        let p = power_of_two(n)
+        let hi = less_one(p)
+        check_gcd(hi, hi, scale)
+        check_gcd(p, hi, scale)
+        check_gcd(hi, less_one(hi), scale)
+        check_gcd(hi, bigint.biguint.add_u64(power_of_two(n - 1), 1), scale)
+        for i in 0u64 .. 6 {
+            let a = patterned(n, 19 + i)
+            let b = patterned(n, 43 + n + i)
+            check_gcd(a, b, scale)
+            let multiple = bigint.biguint.mul_u32(b, int.U32_MAX)
+            check_gcd(bigint.biguint.add_u64(multiple, i), b, scale)
+        }
+    }
+}
+
+@test
+fn consecutive_fibonacci_gcd() {
+    let mut a = bigint.biguint.zero()
+    let mut b = bigint.biguint.one()
+    for n in 1u64 .. 11801 {
+        let next = bigint.biguint.add(a, b)
+        a = replace(mut b, take next)
+        if n == 93 || n == 94 || n % 503 == 0 || n == 11800 {
+            assert(bigint.biguint.gcd(a, b) == bigint.biguint.one())
+            let k = less_one(power_of_two(4))
+            assert(bigint.biguint.gcd(bigint.biguint.mul(a, k), bigint.biguint.mul(b, k)) == k)
+        }
+    }
+}
+
+@test
 fn zero_is_never_negative() {
     let z = bigint.zero()
     assert(i("-0") == z)

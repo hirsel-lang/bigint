@@ -498,6 +498,27 @@ pub fn pow(a: BigUint, e: u64) -> Result[BigUint, bigint.Error] {
     Ok(BigUint(limbs: result))
 }
 
+fn even_mod_pow(base: BigUint, exp: BigUint, m: BigUint) -> BigUint {
+    if list.len(m.limbs) == 1 && m.limbs[0] == 2 {
+        return from_u64(base.limbs[0] & 1)
+    }
+    let k = option.unwrap(trailing_zeros(m))
+    let even = limbs.pow_mod_2k(base.limbs, exp.limbs, k)
+    if bit_len(m) == k + 1 {
+        return of(take even)
+    }
+    let odd = limbs.shr(m.limbs, k)
+    let mut b = limbs.dup(base.limbs)
+    limbs.rem_in_place(mut b, odd)
+    let mut residue = if list.is_empty(b) {
+        list.new()
+    } else {
+        limbs.montgomery_pow(b, exp.limbs, odd)
+    }
+    limbs.combine_pow2(mut residue, even, odd, k)
+    of(take residue)
+}
+
 /// base^exp mod m by fixed windows for odd moduli, or DivisionByZero
 /// when m is zero. Any power modulo 1 is 0.
 pub fn mod_pow(base: BigUint, exp: BigUint, m: BigUint) -> Result[BigUint, bigint.Error] {
@@ -508,28 +529,27 @@ pub fn mod_pow(base: BigUint, exp: BigUint, m: BigUint) -> Result[BigUint, bigin
         return Ok(zero())
     }
     if is_zero(exp) {
-        return Ok(one())
+        return Ok(of([1u64]))
+    }
+    if is_zero(base) {
+        return Ok(zero())
+    }
+    let first_power = is_one(exp)
+    if !first_power && is_even(m) {
+        return Ok(even_mod_pow(base, exp, m))
+    }
+    if cmp(base, m) == Less {
+        if first_power {
+            return Ok(clone(base))
+        }
+        return Ok(of(limbs.montgomery_pow(base.limbs, exp.limbs, m.limbs)))
     }
     let mut b = limbs.dup(base.limbs)
     limbs.rem_in_place(mut b, m.limbs)
-    if list.is_empty(b) || is_one(exp) {
+    if list.is_empty(b) || first_power {
         return Ok(of(take b))
     }
-    if !is_even(m) {
-        return Ok(of(limbs.montgomery_pow(b, exp.limbs, m.limbs)))
-    }
-    let mut result: List[u64] = limbs.from_u64(1)
-    let mut i = limbs.bit_len(exp.limbs)
-    while i > 0 {
-        i -= 1
-        result = limbs.square(result)
-        limbs.rem_in_place(mut result, m.limbs)
-        if limbs.bit(exp.limbs, i) {
-            result = limbs.mul(result, b)
-            limbs.rem_in_place(mut result, m.limbs)
-        }
-    }
-    Ok(BigUint(limbs: result))
+    Ok(of(limbs.montgomery_pow(b, exp.limbs, m.limbs)))
 }
 
 fn gcd_word(a: u64, b: u64) -> u64 {
@@ -556,17 +576,36 @@ fn gcd_word(a: u64, b: u64) -> u64 {
 
 /// The greatest common divisor; gcd(0, 0) is 0.
 pub fn gcd(a: BigUint, b: BigUint) -> BigUint {
+    if is_zero(a) {
+        return clone(b)
+    }
+    if is_zero(b) {
+        return clone(a)
+    }
+    if list.len(b.limbs) == 1 {
+        let w = b.limbs[0]
+        if list.len(a.limbs) == 1 {
+            return from_u64(gcd_word(a.limbs[0], w))
+        }
+        return from_u64(gcd_word(w, limbs.rem_word(a.limbs, w)))
+    }
+    if list.len(a.limbs) == 1 {
+        let w = a.limbs[0]
+        return from_u64(gcd_word(w, limbs.rem_word(b.limbs, w)))
+    }
     let mut x = limbs.dup(a.limbs)
     let mut y = limbs.dup(b.limbs)
-    while list.len(y) != 0 {
-        if list.len(x) <= 1 && list.len(y) <= 1 {
-            let g = gcd_word(option.unwrap(limbs.to_u64(x)), option.unwrap(limbs.to_u64(y)))
-            return from_u64(g)
+    while list.len(y) > 1 {
+        if list.len(x) == list.len(y) && limbs.lehmer_step(mut x, mut y) {
+            continue
         }
         limbs.rem_in_place(mut x, y)
         x = replace(mut y, take x)
     }
-    BigUint(limbs: x)
+    if list.is_empty(y) {
+        return of(take x)
+    }
+    from_u64(gcd_word(y[0], limbs.rem_word(x, y[0])))
 }
 
 /// The least common multiple; 0 when either operand is 0.
