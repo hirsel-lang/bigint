@@ -129,9 +129,9 @@ fn signed_add(an: bool, a: biguint.BigUint, bn: bool, b: biguint.BigUint) -> Big
         return make(an, biguint.add(a, b))
     }
     match biguint.cmp(a, b) {
-        Less => make(bn, biguint.abs_diff(a, b)),
+        Less => make(bn, biguint.sub_unchecked(b, a)),
         Equal => zero(),
-        Greater => make(an, biguint.abs_diff(a, b)),
+        Greater => make(an, biguint.sub_unchecked(a, b)),
     }
 }
 
@@ -174,7 +174,7 @@ pub fn div_rem_floor(a: BigInt, b: BigInt) -> Result[(BigInt, BigInt), Error] {
     // Signs differ and r != 0: q' = -(q + 1), r' = sign(b) * (|b| - r).
     let mut q1 = q
     biguint.add_u32_assign(mut q1, 1)
-    let r1 = biguint.abs_diff(b.mag, r)
+    let r1 = biguint.sub_unchecked(b.mag, r)
     Ok((make(true, take q1), make(b.negative, take r1)))
 }
 
@@ -192,7 +192,7 @@ pub fn mod_floor(a: BigInt, b: BigInt) -> Result[BigInt, Error] {
 pub fn rem_euclid(a: BigInt, b: BigInt) -> Result[biguint.BigUint, Error] {
     let r = biguint.rem(a.mag, b.mag)?
     if a.negative && !biguint.is_zero(r) {
-        return Ok(biguint.abs_diff(b.mag, r))
+        return Ok(biguint.sub_unchecked(b.mag, r))
     }
     Ok(r)
 }
@@ -211,7 +211,7 @@ pub fn mod_pow(
 ) -> Result[biguint.BigUint, Error] {
     let r = biguint.mod_pow(base.mag, exp, m)?
     if base.negative && biguint.bit(exp, 0) && !biguint.is_zero(r) {
-        return Ok(biguint.abs_diff(m, r))
+        return Ok(biguint.sub_unchecked(m, r))
     }
     Ok(r)
 }
@@ -236,10 +236,10 @@ pub fn shr(x: BigInt, n: u64) -> BigInt {
         return BigInt(negative: false, mag: biguint.shr(x.mag, n))
     }
     // floor(-m / 2^n) = -((m - 1) >> n) - 1.
-    let mut m = clone(x.mag)
-    let _ = biguint.sub_u64_assign(mut m, 1)
-    m = biguint.shr(m, n)
-    biguint.add_u32_assign(mut m, 1)
+    let mut m = biguint.shr(x.mag, n)
+    if option.unwrap(biguint.trailing_zeros(x.mag)) < n {
+        biguint.add_u32_assign(mut m, 1)
+    }
     make(true, take m)
 }
 
@@ -330,14 +330,13 @@ pub fn to_hex(x: BigInt) -> String {
 
 fn signed_len(x: BigInt) -> u64 {
     // Bits of x or of -x - 1, plus a sign bit.
-    let bits = if x.negative {
-        let mut m = clone(x.mag)
-        let _ = biguint.sub_u64_assign(mut m, 1)
-        biguint.bit_len(m)
+    let bits = biguint.bit_len(x.mag)
+    let adj = if x.negative && biguint.trailing_zeros(x.mag) == Some(bits - 1) {
+        bits - 1
     } else {
-        biguint.bit_len(x.mag)
+        bits
     }
-    bits / 8 + 1
+    adj / 8 + 1
 }
 
 fn twos_bytes(x: BigInt, len: u64) -> List[u64] {

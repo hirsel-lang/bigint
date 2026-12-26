@@ -127,6 +127,10 @@ pub fn sub_assign(mut a: BigUint, b: BigUint) -> Result[(), bigint.Error] {
     Ok(())
 }
 
+pkg fn sub_unchecked(a: BigUint, b: BigUint) -> BigUint {
+    BigUint(limbs: limbs.sub(a.limbs, b.limbs))
+}
+
 /// |a - b|.
 pub fn abs_diff(a: BigUint, b: BigUint) -> BigUint {
     if limbs.cmp(a.limbs, b.limbs) == Less {
@@ -211,11 +215,9 @@ pub fn sub_u64(a: BigUint, x: u64) -> Result[BigUint, bigint.Error] {
 }
 
 pub fn sub_u64_assign(mut a: BigUint, x: u64) -> Result[(), bigint.Error] {
-    let b = limbs.from_u64(x)
-    if limbs.cmp(a.limbs, b) == Less {
+    if !limbs.sub_word(mut a.limbs, x) {
         return Error(Underflow)
     }
-    limbs.sub_assign(mut a.limbs, b)
     Ok(())
 }
 
