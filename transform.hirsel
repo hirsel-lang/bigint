@@ -26,7 +26,9 @@ type Field {
     // p^-1 modulo 2^64.
     inverse: u64,
     // floor(2^126 / p) - 2^64.
-    reciprocal: u64
+    reciprocal: u64,
+    nonresidue: u64,
+    montgomery_one: u64
 }
 
 // Multiplication by one factor w < p, with floor(w * 2^64 / p) beside it.
@@ -41,13 +43,25 @@ type Roots {
     ratio: List[u64]
 }
 
-fn field(p: u64) -> Field noalloc {
+const FIELD_P: Field = field(P, 7)
+
+const FIELD_Q: Field = field(Q, 3)
+
+const P_INV_FACTOR_Q: Factor = factor(P_INVERSE, FIELD_Q)
+
+fn field(p: u64, nonresidue: u64) -> Field noalloc {
     let mut inverse = p
     for _ in 0u64 .. 5 {
         inverse = int.wrapping_mul(inverse, int.wrapping_sub(2, int.wrapping_mul(p, inverse)))
     }
     let (reciprocal, _) = option.unwrap(int.div_wide((1u64 << 62) - p, 0, p))
-    Field(p: p, inverse: inverse, reciprocal: reciprocal)
+    Field(
+        p: p,
+        inverse: inverse,
+        reciprocal: reciprocal,
+        nonresidue: nonresidue,
+        montgomery_one: int.wrapping_sub(0, p) % p,
+    )
 }
 
 fn factor(w: u64, f: Field) -> Factor noalloc {
@@ -83,16 +97,15 @@ fn montgomery(x: u64, y: u64, f: Field) -> u64 noalloc {
     int.wrapping_add(int.wrapping_sub(high, owed), f.p)
 }
 
-fn power(base: u64, e: u64, f: Field) -> u64 noalloc {
-    let by = factor(base, f)
-    let mut out = 1u64
+fn montgomery_power(e: u64, f: Field) -> u64 noalloc {
+    let mut out = f.montgomery_one
+    let by = out * f.nonresidue
     let mut left: u32 = 64 - int.leading_zeros(e)
     while left > 0 {
         left -= 1
-        let square = factor(out, f)
-        out = fold(times(out, square.w, square.ratio, f.p), f.p)
+        out = montgomery(out, out, f)
         if (e >> int.widen(left)) & 1 != 0 {
-            out = fold(times(out, by.w, by.ratio, f.p), f.p)
+            out = montgomery(out, by, f)
         }
     }
     out
@@ -100,25 +113,28 @@ fn power(base: u64, e: u64, f: Field) -> u64 noalloc {
 
 // The first count roots, a power of two: root 0 is 1, and for h a power of
 // two root h has order 4h and root h + j is root h times root j.
-fn roots(p: u64, count: u64) -> Roots {
-    let f = field(p)
-    let mut w: List[u64] = list.with_capacity(count)
-    let mut ratio: List[u64] = list.with_capacity(count)
-    let unit = factor(1, f)
-    list.push(mut w, 1)
-    list.push(mut ratio, unit.ratio)
-    // The least number that is not a square has order divisible by 2^46.
-    let mut base = 2u64
-    while power(base, (p - 1) / 2, f) == 1 {
-        base += 1
+fn roots(f: Field, count: u64) -> Roots {
+    let p = f.p
+    let mut w: List[u64] = list.filled(count, 0)
+    let mut ratio: List[u64] = list.filled(count, 0)
+    w[0] = 1
+    ratio[0] = factor(1, f).ratio
+    let mut step = montgomery_power((p - 1) / (2 * count), f)
+    let mut h = count / 2
+    while h > 0 {
+        let by = factor(fold(montgomery(step, 1, f), p), f)
+        w[h] = by.w
+        ratio[h] = by.ratio
+        step = montgomery(step, step, f)
+        h /= 2
     }
-    let mut h = 1u64
+    h = 1
     while h < count {
-        let step = factor(power(base, (p - 1) / (4 * h), f), f)
-        for j in 0u64 .. h {
-            let next = factor(fold(times(w[j], step.w, step.ratio, p), p), f)
-            list.push(mut w, next.w)
-            list.push(mut ratio, next.ratio)
+        let by = Factor(w: w[h], ratio: ratio[h])
+        for j in 1u64 .. h {
+            let next = factor(fold(times(w[j], by.w, by.ratio, p), p), f)
+            w[h + j] = next.w
+            ratio[h + j] = next.ratio
         }
         h *= 2
     }
@@ -381,11 +397,11 @@ pkg fn plan(an: u64, bn: u64) -> (Shape, u64) noalloc {
     }
 }
 
-// The points of a followed by zeros up to a length of size.
-fn cut(a: List[u64], bits: u64, size: u64) -> List[u64] {
+// The points of a followed by zeros to the end of out.
+fn cut(mut out: List[u64], a: List[u64], bits: u64) noalloc {
     let n = list.len(a)
     let mask = (1u64 << bits) - 1
-    let mut out: List[u64] = list.with_capacity(size)
+    let mut k = 0u64
     let mut word = 0u64
     let mut held = 0u64
     let mut have = 0u64
@@ -393,27 +409,29 @@ fn cut(a: List[u64], bits: u64, size: u64) -> List[u64] {
         // held has the next `have` < bits bits.
         let next = a[word]
         word += 1
-        list.push(mut out, (held | (next << have)) & mask)
+        out[k] = (held | (next << have)) & mask
+        k += 1
         let used = bits - have
         held = next >> used
         have = 64 - used
         if have >= bits {
-            list.push(mut out, held & mask)
+            out[k] = held & mask
+            k += 1
             held = held >> bits
             have -= bits
         }
     }
     if have > 0 {
-        list.push(mut out, held)
+        out[k] = held
+        k += 1
     }
-    list.fill(mut out, size - list.len(out), 0)
-    out
+    list.fill_slice(mut out, k, list.len(out) - k, 0)
 }
 
 // Reduces the points below p, folds them to the two residues and transforms.
-fn transformed(a: List[u64], s: Shape, r: Roots) -> List[u64] {
+fn transform_into(mut x: List[u64], a: List[u64], s: Shape, r: Roots) noalloc {
     let p = r.field.p
-    let mut x = cut(a, s.bits, s.m + s.tail)
+    cut(mut x, a, s.bits)
     if s.tail != 0 {
         // With x = low + x^t * middle + x^2t * high for t = m / 2, the tail
         // residue is low + root * middle - high, and x^m = 1 folds high to low.
@@ -428,7 +446,6 @@ fn transformed(a: List[u64], s: Shape, r: Roots) -> List[u64] {
         forward(mut x, s.m, s.tail, 2, r)
     }
     forward(mut x, 0, s.m, 0, r)
-    x
 }
 
 // One prime's roots, and the transform of the shorter factor, or nothing for a
@@ -438,10 +455,10 @@ type Spectrum {
     y: List[u64]
 }
 
-fn spectrum(b: List[u64], s: Shape, p: u64) -> Spectrum {
+fn spectrum(b: List[u64], s: Shape, f: Field) -> Spectrum {
     // The tail's roots and their inverses take up the next range of the table.
     let r = roots(
-        p,
+        f,
         if s.tail != 0 {
             s.m
         } else {
@@ -451,16 +468,18 @@ fn spectrum(b: List[u64], s: Shape, p: u64) -> Spectrum {
     let y = if list.len(b) == 0 {
         list.new()
     } else {
-        transformed(b, s, r)
+        let mut y: List[u64] = list.filled(s.m + s.tail, 0)
+        transform_into(mut y, b, s, r)
+        y
     }
     Spectrum(r: r, y: y)
 }
 
 // The coefficients modulo p of a * b, or of a * a, for b's spectrum.
-fn convolve(a: List[u64], b: Spectrum, s: Shape) -> List[u64] {
+fn convolve(mut x: List[u64], a: List[u64], b: Spectrum, s: Shape) noalloc {
     let p = b.r.field.p
     let twice = 2 * p
-    let mut x = transformed(a, s, b.r)
+    transform_into(mut x, a, s, b.r)
     if list.len(b.y) == 0 {
         for k in 0u64 .. list.len(x) {
             let v = fold(x[k], twice)
@@ -488,14 +507,13 @@ fn convolve(a: List[u64], b: Spectrum, s: Shape) -> List[u64] {
             x[k + s.m] = fold(times(both + p - other, half.w, half.ratio, p), p)
         }
     }
-    x
 }
 
 // Multiplies n values from at by 2^64 / m and reduces them below p.
 fn unscale(mut x: List[u64], at: u64, n: u64, m: u64, r: Roots) noalloc {
     let f = r.field
     let p = f.p
-    let word = factor(int.wrapping_sub(0, p) % p, f)
+    let word = factor(f.montgomery_one, f)
     let inverse = p - (p - 1) / m
     let by = factor(fold(times(inverse, word.w, word.ratio, p), p), f)
     for k in at .. at + n {
@@ -513,8 +531,7 @@ fn join(
     v: List[u64],
     bits: u64,
 ) -> bool noalloc {
-    let f = field(Q)
-    let by = factor(P_INVERSE, f)
+    let by = P_INV_FACTOR_Q
     let mut a0 = 0u64
     let mut a1 = 0u64
     let mut a2 = 0u64
@@ -566,20 +583,22 @@ fn join(
 // are zero. The longer factor comes first.
 pkg fn product(mut out: List[u64], at: u64, a: List[u64], b: List[u64], s: Shape) {
     let an = list.len(a)
+    let mut u: List[u64] = list.filled(s.m + s.tail, 0)
+    let mut v: List[u64] = list.filled(s.m + s.tail, 0)
     if s.chunk >= an {
         let bn = if list.len(b) == 0 {
             an
         } else {
             list.len(b)
         }
-        let u = convolve(a, spectrum(b, s, P), s)
-        let v = convolve(a, spectrum(b, s, Q), s)
+        convolve(mut u, a, spectrum(b, s, FIELD_P), s)
+        convolve(mut v, a, spectrum(b, s, FIELD_Q), s)
         let _ = join(mut out, at, an + bn, u, v, s.bits)
         return
     }
     let bn = list.len(b)
-    let first = spectrum(b, s, P)
-    let second = spectrum(b, s, Q)
+    let first = spectrum(b, s, FIELD_P)
+    let second = spectrum(b, s, FIELD_Q)
     let mut off = 0u64
     while off < an {
         let n = if an - off < s.chunk {
@@ -588,15 +607,10 @@ pkg fn product(mut out: List[u64], at: u64, a: List[u64], b: List[u64], s: Shape
             s.chunk
         }
         let part = list.slice(a, off, off + n)
+        convolve(mut u, part, first, s)
+        convolve(mut v, part, second, s)
         // The words past the last chunk's product are still zero.
-        let _ = join(
-            mut out,
-            at + off,
-            n + bn,
-            convolve(part, first, s),
-            convolve(part, second, s),
-            s.bits,
-        )
+        let _ = join(mut out, at + off, n + bn, u, v, s.bits)
         off += n
     }
 }
