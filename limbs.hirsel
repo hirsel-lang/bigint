@@ -6,22 +6,22 @@
 const MASK: u64 = 4294967295
 
 // Both factors at or above this many words multiply by Karatsuba.
-const KARATSUBA: u64 = 32
+const KARATSUBA: u64 = 46
 
 // Below this many words a square is an ordinary product. From KARATSUBA_SQUARE
 // words up it is a Karatsuba one.
 const SQUARE: u64 = 9
 
-const KARATSUBA_SQUARE: u64 = 64
+const KARATSUBA_SQUARE: u64 = 84
 
 // Factors of nearly equal length multiply by Toom-3 from here.
-const TOOM: u64 = 110
+const TOOM: u64 = 270
 
-const TOOM_SQUARE: u64 = 170
+const TOOM_SQUARE: u64 = 250
 
 // With this many words in the shorter factor and so many in both, transform.plan
 // and rows_cost decide. Transforms win next to a much longer factor from about
-// 80 to 150 words, and next to an equal one from about 650.
+// 160 to 200 words, and next to an equal one from about 1100.
 const TRANSFORM: u64 = 64
 
 const TRANSFORM_BOTH: u64 = 800
@@ -137,30 +137,47 @@ pkg fn cmp(a: List[u64], b: List[u64]) -> Order {
     Equal
 }
 
+// high * 2^64 + low + x, which the caller knows is below 2^128. A comparison
+// carries in fewer instructions than int.add_carry's flag held in a register.
+fn plus(high: u64, low: u64, x: u64) -> (u64, u64) noalloc {
+    let sum = int.wrapping_add(low, x)
+    let (h, _) = int.add_carry(high, 0, sum < x)
+    (h, sum)
+}
+
+// low - x, and high more by one when that borrows.
+fn minus(high: u64, low: u64, x: u64) -> (u64, u64) noalloc {
+    let rest = int.wrapping_sub(low, x)
+    let (h, _) = int.add_carry(high, 0, rest > low)
+    (h, rest)
+}
+
 // Adds b into the words of a from at and returns the carry out of them.
 fn add_into(mut a: List[u64], at: u64, b: List[u64]) -> bool noalloc {
-    let mut carry = false
-    let mut k = at
-    for y in b {
-        let (s, c) = int.add_carry(a[k], y, carry)
-        a[k] = s
-        carry = c
-        k = int.wrapping_add(k, 1)
+    let mut carry = 0u64
+    for i in 0u64 .. list.len(b) {
+        let y = b[i]
+        let k = int.wrapping_add(at, i)
+        let (h, sum) = plus(0, a[k], y)
+        let (next, word) = plus(h, sum, carry)
+        a[k] = word
+        carry = next
     }
-    carry
+    carry != 0
 }
 
 // Subtracts b from the words of a from at and returns the borrow out of them.
 fn sub_from(mut a: List[u64], at: u64, b: List[u64]) -> bool noalloc {
-    let mut borrow = false
-    let mut k = at
-    for y in b {
-        let (d, c) = int.sub_borrow(a[k], y, borrow)
-        a[k] = d
-        borrow = c
-        k = int.wrapping_add(k, 1)
+    let mut owed = 0u64
+    for i in 0u64 .. list.len(b) {
+        let y = b[i]
+        let k = int.wrapping_add(at, i)
+        let (h, rest) = minus(0, a[k], y)
+        let (next, word) = minus(h, rest, owed)
+        a[k] = word
+        owed = next
     }
-    borrow
+    owed != 0
 }
 
 // Takes one from the words of a from at up to the first that is not zero.
@@ -193,20 +210,24 @@ fn carry_at(mut a: List[u64], at: u64, x: u64) {
     }
 }
 
+// x * y + u + v, high word first. It is always below 2^128.
+fn mul_add(x: u64, y: u64, u: u64, v: u64) -> (u64, u64) noalloc {
+    let (high, low) = int.mul_wide(x, y)
+    let (h, sum) = plus(high, low, u)
+    plus(h, sum, v)
+}
+
 // Adds b * x into the words of a from at and returns the word carried out.
 fn add_row(mut a: List[u64], at: u64, b: List[u64], x: u64) -> u64 noalloc {
     let mut carry = 0u64
-    let mut k = at
-    for y in b {
-        let (hi, lo) = int.mul_wide(x, y)
-        let (s, c) = int.add_carry(lo, a[k], false)
-        let (t, d) = int.add_carry(s, carry, false)
-        a[k] = t
-        k = int.wrapping_add(k, 1)
-        // x * y + word + carry is below 2^128, so the high word cannot overflow.
-        let (h, _) = int.add_carry(hi, 0, c)
-        let (g, _) = int.add_carry(h, 0, d)
-        carry = g
+    for i in 0u64 .. list.len(b) {
+        let y = b[i]
+        let k = int.wrapping_add(at, i)
+        let (high, low) = int.mul_wide(x, y)
+        let (h, sum) = plus(high, low, carry)
+        let (next, word) = plus(h, sum, a[k])
+        a[k] = word
+        carry = next
     }
     carry
 }
@@ -214,71 +235,58 @@ fn add_row(mut a: List[u64], at: u64, b: List[u64], x: u64) -> u64 noalloc {
 // Subtracts b * x from the words of a from at and returns the word still owed.
 fn sub_row(mut a: List[u64], at: u64, b: List[u64], x: u64) -> u64 noalloc {
     let mut owed = 0u64
-    let mut k = at
-    for y in b {
-        let (hi, lo) = int.mul_wide(x, y)
-        let ak = a[k]
-        let s = int.wrapping_sub(ak, lo)
-        let h = if ak < lo {
-            int.wrapping_add(hi, 1)
-        } else {
-            hi
-        }
-        a[k] = int.wrapping_sub(s, owed)
-        k = int.wrapping_add(k, 1)
-        owed = if s < owed {
-            int.wrapping_add(h, 1)
-        } else {
-            h
-        }
+    for i in 0u64 .. list.len(b) {
+        let y = b[i]
+        let k = int.wrapping_add(at, i)
+        let (high, low) = int.mul_wide(x, y)
+        let (h, rest) = minus(high, a[k], low)
+        let (next, word) = minus(h, rest, owed)
+        a[k] = word
+        owed = next
     }
     owed
 }
 
-// Adds b * (x0 + x1 * 2^64 + x2 * 2^128 + x3 * 2^192) into a from at, where
-// the four words past b's are zero. Each step finishes one word of a and moves
-// the four pending high words down, so a's words load and store once per four
-// products.
-fn add_four_rows(
-    mut a: List[u64],
-    at: u64,
-    b: List[u64],
-    x0: u64,
-    x1: u64,
-    x2: u64,
-    x3: u64,
-) noalloc {
-    let mut s0 = 0u64
-    let mut s1 = 0u64
-    let mut s2 = 0u64
-    let mut s3 = 0u64
+type Four: plain {
+    a: u64,
+    b: u64,
+    c: u64,
+    d: u64
+}
+
+// Adds b * (x.a + x.b * 2^64 + x.c * 2^128 + x.d * 2^192) and the words of
+// from into a from at. Returns the four words that belong past b's. Each step
+// finishes one word of a with a single carry through its four products.
+fn add_four_rows(mut a: List[u64], at: u64, b: List[u64], x: Four, from: Four) -> Four noalloc {
+    let Four(a: x0, b: x1, c: x2, d: x3) = x
+    let Four(a: s0, b: s1, c: s2, d: s3) = from
+    let mut p0 = s0
+    let mut p1 = s1
+    let mut p2 = s2
+    let mut p3 = s3
     let mut k = at
     for y in b {
-        let (h0, l0) = int.mul_wide(x0, y)
-        let (a0, p0) = int.add_carry(l0, a[k], false)
-        let (b0, q0) = int.add_carry(a0, s0, false)
-        a[k] = b0
+        let (high, low) = int.mul_wide(x0, y)
+        let (h, sum) = plus(high, low, p0)
+        let (h0, l0) = plus(h, sum, a[k])
+        a[k] = l0
         k = int.wrapping_add(k, 1)
-        let (h1, l1) = int.mul_wide(x1, y)
-        let (a1, p1) = int.add_carry(l1, h0, p0)
-        let (b1, q1) = int.add_carry(a1, s1, q0)
-        s0 = b1
-        let (h2, l2) = int.mul_wide(x2, y)
-        let (a2, p2) = int.add_carry(l2, h1, p1)
-        let (b2, q2) = int.add_carry(a2, s2, q1)
-        s1 = b2
-        let (h3, l3) = int.mul_wide(x3, y)
-        let (a3, p3) = int.add_carry(l3, h2, p2)
-        let (b3, q3) = int.add_carry(a3, s3, q2)
-        s2 = b3
-        let (a4, _) = int.add_carry(h3, 0, p3)
-        let (b4, _) = int.add_carry(a4, 0, q3)
-        s3 = b4
+        let (h1, l1) = mul_add(x1, y, h0, p1)
+        let (h2, l2) = mul_add(x2, y, h1, p2)
+        let (h3, l3) = mul_add(x3, y, h2, p3)
+        p0 = l1
+        p1 = l2
+        p2 = l3
+        p3 = h3
     }
-    a[k] = s0
-    a[k + 1] = s1
-    a[k + 2] = s2
-    a[k + 3] = s3
+    Four(a: p0, b: p1, c: p2, d: p3)
+}
+
+fn put_four(mut a: List[u64], at: u64, x: Four) noalloc {
+    a[at] = x.a
+    a[at + 1] = x.b
+    a[at + 2] = x.c
+    a[at + 3] = x.d
 }
 
 pkg fn add_assign(mut a: List[u64], b: List[u64]) {
@@ -301,19 +309,77 @@ pkg fn sub_assign(mut a: List[u64], b: List[u64]) {
 }
 
 pkg fn add(a: List[u64], b: List[u64]) -> List[u64] {
-    if list.len(a) < list.len(b) {
-        return add(b, a)
-    }
-    let mut out = dup(a)
-    add_assign(mut out, b)
+    let mut out: List[u64] = list.new()
+    add_to(mut out, a, b)
     out
+}
+
+pkg fn add_to(mut out: List[u64], a: List[u64], b: List[u64]) {
+    let an = list.len(a)
+    let bn = list.len(b)
+    if an < bn {
+        add_to(mut out, b, a)
+        return
+    }
+    resize(mut out, an)
+    let mut carry = 0u64
+    for i in 0u64 .. bn {
+        let (h, sum) = plus(0, a[i], b[i])
+        let (next, word) = plus(h, sum, carry)
+        out[i] = word
+        carry = next
+    }
+    for i in bn .. an {
+        let (next, word) = plus(0, a[i], carry)
+        out[i] = word
+        carry = next
+    }
+    if carry != 0 {
+        list.push(mut out, carry)
+    }
+}
+
+// Gives out n words to be written over.
+fn resize(mut out: List[u64], n: u64) {
+    let have = list.len(out)
+    if have < n {
+        list.fill(mut out, n - have, 0)
+    } else {
+        list.truncate(mut out, n)
+    }
 }
 
 // a - b for a >= b, normalized.
 pkg fn sub(a: List[u64], b: List[u64]) -> List[u64] {
-    let mut out = dup(a)
-    sub_assign(mut out, b)
+    let mut out: List[u64] = list.new()
+    sub_to(mut out, a, b)
     out
+}
+
+pkg fn sub_to(mut out: List[u64], a: List[u64], b: List[u64]) {
+    resize(mut out, list.len(a))
+    sub_words(mut out, 0, a, b)
+    normalize(mut out)
+}
+
+// Writes a - b, for a >= b and len(a) >= len(b), over len(a) words of out from
+// at. The closing return keeps this a call: in a caller's loop it would read
+// out's header again for every word.
+fn sub_words(mut out: List[u64], at: u64, a: List[u64], b: List[u64]) noalloc {
+    let bn = list.len(b)
+    let mut owed = 0u64
+    for i in 0u64 .. bn {
+        let (h, rest) = minus(0, a[i], b[i])
+        let (next, word) = minus(h, rest, owed)
+        out[int.wrapping_add(at, i)] = word
+        owed = next
+    }
+    for i in bn .. list.len(a) {
+        let (next, word) = minus(0, a[i], owed)
+        out[int.wrapping_add(at, i)] = word
+        owed = next
+    }
+    return
 }
 
 // a = a * m + c.
@@ -552,37 +618,39 @@ fn shift_out(mut a: List[u64], s: u64) -> bool {
     true
 }
 
-// Temporary products occupy the tail after the result. A balanced path
-// nests one half-size product per level, an unbalanced one first needs
-// room for a full product of two short factors.
-fn product_buffer(n: u64, an: u64, bn: u64) -> List[u64] {
+// Makes out n zero words for a product of an words by bn, with room past them
+// for the products mul_into puts there: a balanced one nests one half-size
+// product per level, an unbalanced one first needs room for a full product of
+// two short factors.
+fn product_buffer(mut out: List[u64], n: u64, an: u64, bn: u64) {
     let short = order.min(an, bn)
-    if short < KARATSUBA {
-        return list.filled(n, 0)
-    }
     let long = order.max(an, bn)
-    let extra = if short <= (long + 1) / 2 {
-        4 * short
+    let room = if short < KARATSUBA {
+        0
+    } else if short <= (long + 1) / 2 {
+        4 * short + 8
     } else {
-        2 * long
+        2 * long + 8
     }
-    let mut out: List[u64] = list.with_capacity(n + extra + 8)
+    list.clear(mut out)
+    list.reserve(mut out, n + room)
     list.fill(mut out, n, 0)
-    out
 }
 
 fn add_within(mut out: List[u64], dst: u64, src: u64, count: u64, end: u64) noalloc {
-    let mut carry = false
+    let mut carry = 0u64
     for i in 0u64 .. count {
-        let (word, c) = int.add_carry(out[dst + i], out[src + i], carry)
-        out[dst + i] = word
-        carry = c
+        let k = int.wrapping_add(dst, i)
+        let (h, sum) = plus(0, out[k], out[int.wrapping_add(src, i)])
+        let (next, word) = plus(h, sum, carry)
+        out[k] = word
+        carry = next
     }
     let mut i = dst + count
-    while carry && i < end {
-        let word = int.wrapping_add(out[i], 1)
+    while carry != 0 && i < end {
+        let (next, word) = plus(0, out[i], carry)
         out[i] = word
-        carry = word == 0
+        carry = next
         i += 1
     }
 }
@@ -648,13 +716,15 @@ fn mul_into(mut out: List[u64], at: u64, a: List[u64], b: List[u64]) {
     list.fill(mut out, count + 1, 0)
     mul_into(mut out, mid, list.slice(differences, 0, half), list.slice(differences, half, count))
     if a_less == b_less {
-        let mut borrow = false
+        let mut owed = 0u64
         for i in 0u64 .. count {
-            let (word, c) = int.sub_borrow(out[at + i], out[mid + i], borrow)
-            out[mid + i] = word
-            borrow = c
+            let k = int.wrapping_add(mid, i)
+            let (h, rest) = minus(0, out[int.wrapping_add(at, i)], out[k])
+            let (next, word) = minus(h, rest, owed)
+            out[k] = word
+            owed = next
         }
-        if borrow {
+        if owed != 0 {
             out[mid + count] = int.U64_MAX
         }
     } else {
@@ -678,9 +748,12 @@ fn mul_thirds(mut out: List[u64], at: u64, a: List[u64], b: List[u64], h: u64) {
     let mut y: List[u64] = list.filled(3 * wide, 0)
     let x_less = toom.evaluate(mut x, a, h)
     let y_less = toom.evaluate(mut y, b, h)
-    let mut one = product_buffer(2 * wide, wide, wide)
-    let mut minus = product_buffer(2 * wide, wide, wide)
-    let mut two = product_buffer(2 * wide, wide, wide)
+    let mut one: List[u64] = list.new()
+    product_buffer(mut one, 2 * wide, wide, wide)
+    let mut minus: List[u64] = list.new()
+    product_buffer(mut minus, 2 * wide, wide, wide)
+    let mut two: List[u64] = list.new()
+    product_buffer(mut two, 2 * wide, wide, wide)
     mul_into(mut one, 0, list.slice(x, 0, wide), list.slice(y, 0, wide))
     mul_into(mut minus, 0, list.slice(x, wide, 2 * wide), list.slice(y, wide, 2 * wide))
     mul_into(mut two, 0, list.slice(x, 2 * wide, 3 * wide), list.slice(y, 2 * wide, 3 * wide))
@@ -688,7 +761,7 @@ fn mul_thirds(mut out: List[u64], at: u64, a: List[u64], b: List[u64], h: u64) {
 }
 
 // What an words by bn cost by Karatsuba and Toom-3, bn words at a time, in the units of
-// transform.plan. The scale and the 13 words a row costs beside its products
+// transform.plan. The scale and the 2 words a row costs beside its products
 // are measured.
 fn rows_cost(an: u64, bn: u64) -> u64 noalloc {
     let mut n = bn
@@ -702,7 +775,7 @@ fn rows_cost(an: u64, bn: u64) -> u64 noalloc {
         n = (n + 1) / 2
         products *= 3
     }
-    products * n * (n + 13) * 4 / 45 * an / bn
+    products * n * (n + 2) / 10 * an / bn
 }
 
 // a = b - a modulo 2^(64 * len(a)), where a's words past b's are zero.
@@ -734,19 +807,13 @@ fn carry_within(mut a: List[u64], at: u64) noalloc {
 // |x - y| in len(x) words for len(y) <= len(x), and whether x < y.
 fn distance(mut out: List[u64], x: List[u64], y: List[u64]) -> bool {
     let at = list.len(out)
-    let n = list.len(x)
-    let xn = significant(x)
-    let yn = significant(y)
-    let less = cmp(list.slice(x, 0, xn), list.slice(y, 0, yn)) == Less
+    let short = list.len(y)
+    let less = cmp(list.slice(x, 0, significant(x)), list.slice(y, 0, significant(y))) == Less
+    list.fill(mut out, list.len(x), 0)
     if less {
-        list.append(mut out, y)
-        list.fill(mut out, n - list.len(y), 0)
-        let _ = sub_from(mut out, at, x)
+        sub_words(mut out, at, y, list.slice(x, 0, short))
     } else {
-        list.append(mut out, x)
-        if sub_from(mut out, at, y) {
-            borrow_from(mut out, at + list.len(y))
-        }
+        sub_words(mut out, at, x, y)
     }
     less
 }
@@ -756,7 +823,9 @@ fn mul_rows(mut out: List[u64], at: u64, a: List[u64], b: List[u64]) noalloc {
     let bn = list.len(b)
     let mut i = 0u64
     while i + 4 <= bn {
-        add_four_rows(mut out, at + i, a, b[i], b[i + 1], b[i + 2], b[i + 3])
+        let x = Four(a: b[i], b: b[i + 1], c: b[i + 2], d: b[i + 3])
+        let past = add_four_rows(mut out, at + i, a, x, Four(a: 0, b: 0, c: 0, d: 0))
+        put_four(mut out, at + i + an, past)
         i += 4
     }
     while i < bn {
@@ -837,44 +906,30 @@ fn square_thirds(mut out: List[u64], at: u64, a: List[u64], h: u64) {
 fn square_rows(mut out: List[u64], at: u64, a: List[u64]) noalloc {
     let n = list.len(a)
     let mut i = 0u64
-    while i + 4 < n {
+    while i + 4 <= n {
         let x0 = a[i]
         let x1 = a[i + 1]
         let x2 = a[i + 2]
         let x3 = a[i + 3]
         let k = at + 2 * i
-        add_four_rows(mut out, k + 4, list.slice(a, i + 4, n), x0, x1, x2, x3)
         // The six products among the four words themselves.
-        let (h01, l01) = int.mul_wide(x0, x1)
-        let (h02, l02) = int.mul_wide(x0, x2)
-        let (h03, l03) = int.mul_wide(x0, x3)
-        let (h12, l12) = int.mul_wide(x1, x2)
-        let (h13, l13) = int.mul_wide(x1, x3)
-        let (h23, l23) = int.mul_wide(x2, x3)
-        let (p2, c2) = int.add_carry(h01, l02, false)
-        let (p3, c3) = int.add_carry(h02, l03, c2)
-        let (p4, c4) = int.add_carry(h03, l13, c3)
-        let (p5, c5) = int.add_carry(h13, l23, c4)
-        let (p6, _) = int.add_carry(h23, 0, c5)
-        let (q3, d3) = int.add_carry(p3, l12, false)
-        let (q4, d4) = int.add_carry(p4, h12, d3)
-        let (q5, d5) = int.add_carry(p5, 0, d4)
-        let (q6, _) = int.add_carry(p6, 0, d5)
-        let (r1, e1) = int.add_carry(out[k + 1], l01, false)
-        let (r2, e2) = int.add_carry(out[k + 2], p2, e1)
-        let (r3, e3) = int.add_carry(out[k + 3], q3, e2)
-        let (r4, e4) = int.add_carry(out[k + 4], q4, e3)
-        let (r5, e5) = int.add_carry(out[k + 5], q5, e4)
-        let (r6, e6) = int.add_carry(out[k + 6], q6, e5)
+        let (h01, r1) = mul_add(x0, x1, out[k + 1], 0)
+        let (h02, r2) = mul_add(x0, x2, out[k + 2], h01)
+        let (h03, l03) = mul_add(x0, x3, out[k + 3], h02)
+        let (h12, r3) = mul_add(x1, x2, l03, 0)
+        let (h13, r4) = mul_add(x1, x3, h03, h12)
+        let (r6, r5) = mul_add(x2, x3, h13, 0)
         out[k + 1] = r1
         out[k + 2] = r2
         out[k + 3] = r3
-        out[k + 4] = r4
-        out[k + 5] = r5
-        out[k + 6] = r6
-        if e6 {
-            carry_within(mut out, k + 7)
-        }
+        let past = add_four_rows(
+            mut out,
+            k + 4,
+            list.slice(a, i + 4, n),
+            Four(a: x0, b: x1, c: x2, d: x3),
+            Four(a: r4, b: r5, c: r6, d: 0),
+        )
+        put_four(mut out, at + i + n, past)
         i += 4
     }
     while i + 1 < n {
@@ -883,59 +938,62 @@ fn square_rows(mut out: List[u64], at: u64, a: List[u64]) noalloc {
         i += 1
     }
     let mut k = at
-    let mut top = 0u64
-    let mut carry = false
+    let mut carry = 0u64
     for x in a {
-        let (high, low) = int.mul_wide(x, x)
         let u = out[k]
         let v = out[k + 1]
-        let (s, c) = int.add_carry((u << 1) | top, low, carry)
-        let (t, d) = int.add_carry((v << 1) | (u >> 63), high, c)
-        out[k] = s
-        out[k + 1] = t
-        top = v >> 63
-        carry = d
+        let (high, low) = mul_add(x, x, u << 1, carry)
+        let (next, word) = plus(v >> 63, (v << 1) | (u >> 63), high)
+        out[k] = low
+        out[k + 1] = word
+        carry = next
         k += 2
     }
 }
 
-fn word_product(x: u64, y: u64) -> List[u64] {
+fn word_product(mut out: List[u64], x: u64, y: u64) {
     let (high, low) = int.mul_wide(x, y)
-    let mut out: List[u64] = list.with_capacity(2)
+    list.clear(mut out)
     list.push(mut out, low)
     if high != 0 {
         list.push(mut out, high)
     }
-    out
 }
 
 pkg fn square(a: List[u64]) -> List[u64] {
-    let n = list.len(a)
-    if n == 0 {
-        return list.new()
-    }
-    if n == 1 {
-        return word_product(a[0], a[0])
-    }
-    let mut out: List[u64] = list.filled(2 * n, 0)
-    square_into(mut out, 0, a)
-    normalize(mut out)
+    let mut out: List[u64] = list.new()
+    square_to(mut out, a)
     out
 }
 
+pkg fn square_to(mut out: List[u64], a: List[u64]) {
+    let n = list.len(a)
+    if n == 1 {
+        word_product(mut out, a[0], a[0])
+        return
+    }
+    list.clear(mut out)
+    list.fill(mut out, 2 * n, 0)
+    square_into(mut out, 0, a)
+    normalize(mut out)
+}
+
 pkg fn mul(a: List[u64], b: List[u64]) -> List[u64] {
+    let mut out: List[u64] = list.new()
+    mul_to(mut out, a, b)
+    out
+}
+
+pkg fn mul_to(mut out: List[u64], a: List[u64], b: List[u64]) {
     let an = list.len(a)
     let bn = list.len(b)
-    if an == 0 || bn == 0 {
-        return list.new()
-    }
     if an == 1 && bn == 1 {
-        return word_product(a[0], b[0])
+        word_product(mut out, a[0], b[0])
+        return
     }
-    let mut out = product_buffer(an + bn, an, bn)
+    product_buffer(mut out, an + bn, an, bn)
     mul_into(mut out, 0, a, b)
     normalize(mut out)
-    out
 }
 
 fn word_or_zero(a: List[u64], i: u64) -> u64 {
@@ -1156,7 +1214,8 @@ fn div_window(mut u: List[u64], at: u64, d: Divisor, n: u64, mut q: List[u64], q
     } else {
         div_window(mut u, at + low, d, m, mut q, qat, m)
     }
-    let mut product = product_buffer(n, m, n - m)
+    let mut product: List[u64] = list.new()
+    product_buffer(mut product, n, m, n - m)
     mul_into(mut product, 0, list.slice(q, qat, qat + m), list.slice(d.words, dn - n, dn - m))
     if !sub_from(mut u, at, product) {
         return
@@ -1496,54 +1555,35 @@ pkg fn combine_pow2(mut residue: List[u64], even: List[u64], odd: List[u64], bit
     add_assign(mut residue, mul(odd, factor))
 }
 
-fn montgomery_q4(t: List[u64], at: u64, m: List[u64], factor: u64) -> (u64, u64, u64, u64) noalloc {
+// The multiples of m that cancel four words of t from at, and what their
+// products with m's first four words leave for the words after those.
+fn montgomery_four(t: List[u64], at: u64, m: List[u64], factor: u64) -> (Four, Four) noalloc {
     let m0 = m[0]
     let m1 = m[1]
     let m2 = m[2]
     let m3 = m[3]
     let u0 = t[at]
-    let mut u1 = t[at + 1]
-    let mut u2 = t[at + 2]
-    let mut u3 = t[at + 3]
-
-    let q0 = int.wrapping_mul(u0, factor)
-    let (h00, l00) = int.mul_wide(q0, m0)
-    let (_, c00) = int.add_carry(u0, l00, false)
-    let (s00, _) = int.add_carry(h00, 0, c00)
-    let (h01, l01) = int.mul_wide(q0, m1)
-    let (a01, p01) = int.add_carry(l01, u1, false)
-    let (b01, q01) = int.add_carry(a01, s00, false)
-    u1 = b01
-    let (c01, _) = int.add_carry(h01, 0, p01)
-    let (s01, _) = int.add_carry(c01, 0, q01)
-    let (h02, l02) = int.mul_wide(q0, m2)
-    let (a02, p02) = int.add_carry(l02, u2, false)
-    let (b02, q02) = int.add_carry(a02, s01, false)
-    u2 = b02
-    let (c02, _) = int.add_carry(h02, 0, p02)
-    let (s02, _) = int.add_carry(c02, 0, q02)
-    u3 = int.wrapping_add(int.wrapping_add(int.wrapping_mul(q0, m3), u3), s02)
-
-    let q1 = int.wrapping_mul(u1, factor)
-    let (h10, l10) = int.mul_wide(q1, m0)
-    let (_, c10) = int.add_carry(u1, l10, false)
-    let (s10, _) = int.add_carry(h10, 0, c10)
-    let (h11, l11) = int.mul_wide(q1, m1)
-    let (a11, p11) = int.add_carry(l11, u2, false)
-    let (b11, q11) = int.add_carry(a11, s10, false)
-    u2 = b11
-    let (c11, _) = int.add_carry(h11, 0, p11)
-    let (s11, _) = int.add_carry(c11, 0, q11)
-    u3 = int.wrapping_add(int.wrapping_add(int.wrapping_mul(q1, m2), u3), s11)
-
-    let q2 = int.wrapping_mul(u2, factor)
-    let (h20, l20) = int.mul_wide(q2, m0)
-    let (_, c20) = int.add_carry(u2, l20, false)
-    let (s20, _) = int.add_carry(h20, 0, c20)
-    u3 = int.wrapping_add(int.wrapping_add(int.wrapping_mul(q2, m1), u3), s20)
-
-    let q3 = int.wrapping_mul(u3, factor)
-    (q0, q1, q2, q3)
+    let x0 = int.wrapping_mul(u0, factor)
+    let (h00, _) = mul_add(x0, m0, u0, 0)
+    let (h01, u1) = mul_add(x0, m1, t[at + 1], h00)
+    let (h02, u2) = mul_add(x0, m2, t[at + 2], h01)
+    let (h03, u3) = mul_add(x0, m3, t[at + 3], h02)
+    let x1 = int.wrapping_mul(u1, factor)
+    let (h10, _) = mul_add(x1, m0, u1, 0)
+    let (h11, v2) = mul_add(x1, m1, u2, h10)
+    let (h12, v3) = mul_add(x1, m2, u3, h11)
+    let (h13, v4) = mul_add(x1, m3, h03, h12)
+    let x2 = int.wrapping_mul(v2, factor)
+    let (h20, _) = mul_add(x2, m0, v2, 0)
+    let (h21, w3) = mul_add(x2, m1, v3, h20)
+    let (h22, w4) = mul_add(x2, m2, v4, h21)
+    let (h23, w5) = mul_add(x2, m3, h13, h22)
+    let x3 = int.wrapping_mul(w3, factor)
+    let (h30, _) = mul_add(x3, m0, w3, 0)
+    let (h31, p0) = mul_add(x3, m1, w4, h30)
+    let (h32, p1) = mul_add(x3, m2, w5, h31)
+    let (p3, p2) = mul_add(x3, m3, h23, h32)
+    (Four(a: x0, b: x1, c: x2, d: x3), Four(a: p0, b: p1, c: p2, d: p3))
 }
 
 fn mont_mul_1(x: u64, y: u64, m: u64, factor: u64) -> u64 noalloc {
@@ -1590,22 +1630,17 @@ fn montgomery_reduce(mut t: List[u64], m: List[u64], factor: u64) {
     }
     let mut extra = false
     let mut i = 0u64
-    if n >= 8 {
-        while i + 4 <= n {
-            let (q0, q1, q2, q3) = montgomery_q4(t, i, m, factor)
-            let (s0, s1, s2, s3) = add_four_rows_carry(mut t, i, m, q0, q1, q2, q3)
-            let k = i + n
-            let (w0, c0) = int.add_carry(t[k], s0, extra)
-            let (w1, c1) = int.add_carry(t[k + 1], s1, c0)
-            let (w2, c2) = int.add_carry(t[k + 2], s2, c1)
-            let (w3, c3) = int.add_carry(t[k + 3], s3, c2)
-            t[k] = w0
-            t[k + 1] = w1
-            t[k + 2] = w2
-            t[k + 3] = w3
-            extra = c3
-            i += 4
-        }
+    while i + 4 <= n {
+        let (x, from) = montgomery_four(t, i, m, factor)
+        let past = add_four_rows(mut t, i + 4, list.slice(m, 4, n), x, from)
+        let k = i + n
+        let (w0, c0) = int.add_carry(t[k], past.a, extra)
+        let (w1, c1) = int.add_carry(t[k + 1], past.b, c0)
+        let (w2, c2) = int.add_carry(t[k + 2], past.c, c1)
+        let (w3, c3) = int.add_carry(t[k + 3], past.d, c2)
+        put_four(mut t, k, Four(a: w0, b: w1, c: w2, d: w3))
+        extra = c3
+        i += 4
     }
     while i < n {
         let q = int.wrapping_mul(t[i], factor)
@@ -1616,11 +1651,12 @@ fn montgomery_reduce(mut t: List[u64], m: List[u64], factor: u64) {
         i += 1
     }
     if extra || cmp(list.slice(t, n, 2 * n), m) != Less {
-        let mut borrow = false
+        let mut owed = 0u64
         for j in 0u64 .. n {
-            let (d, c) = int.sub_borrow(t[n + j], m[j], borrow)
-            t[j] = d
-            borrow = c
+            let (h, rest) = minus(0, t[int.wrapping_add(n, j)], m[j])
+            let (next, word) = minus(h, rest, owed)
+            t[j] = word
+            owed = next
         }
     } else {
         list.copy_within(mut t, n, 0, n)
@@ -1637,21 +1673,10 @@ fn montgomery_product(
     factor: u64,
     squaring: bool,
 ) {
-    let n = list.len(m)
-    if list.len(a) < KARATSUBA_SQUARE && list.len(b) < KARATSUBA_SQUARE {
-        list.clear(mut t)
-        list.fill(mut t, 2 * n, 0)
-        if squaring && list.len(a) >= SQUARE {
-            square_rows(mut t, 0, a)
-        } else {
-            mul_rows(mut t, 0, a, b)
-        }
+    if squaring {
+        square_to(mut t, a)
     } else {
-        t = if squaring {
-            square(a)
-        } else {
-            mul(a, b)
-        }
+        mul_to(mut t, a, b)
     }
     montgomery_reduce(mut t, m, factor)
 }
@@ -2197,7 +2222,8 @@ fn from_chunks(chunks: List[u64], s: Split, level: u64) -> List[u64] {
         return rest
     }
     let p = view s.powers[below]
-    let mut out = product_buffer(width(p) + list.len(high), list.len(high), list.len(p.words))
+    let mut out: List[u64] = list.new()
+    product_buffer(mut out, width(p) + list.len(high), list.len(high), list.len(p.words))
     mul_into(mut out, p.zeros, high, p.words)
     if add_into(mut out, 0, rest) {
         carry_within(mut out, list.len(rest))
@@ -2440,43 +2466,4 @@ pkg fn sub_word(mut a: List[u64], x: u64) -> bool {
     }
     normalize(mut a)
     true
-}
-
-fn add_four_rows_carry(
-    mut a: List[u64],
-    at: u64,
-    b: List[u64],
-    x0: u64,
-    x1: u64,
-    x2: u64,
-    x3: u64,
-) -> (u64, u64, u64, u64) noalloc {
-    let mut s0 = 0u64
-    let mut s1 = 0u64
-    let mut s2 = 0u64
-    let mut s3 = 0u64
-    let mut k = at
-    for y in b {
-        let (h0, l0) = int.mul_wide(x0, y)
-        let (a0, p0) = int.add_carry(l0, a[k], false)
-        let (b0, q0) = int.add_carry(a0, s0, false)
-        a[k] = b0
-        k = int.wrapping_add(k, 1)
-        let (h1, l1) = int.mul_wide(x1, y)
-        let (a1, p1) = int.add_carry(l1, h0, p0)
-        let (b1, q1) = int.add_carry(a1, s1, q0)
-        s0 = b1
-        let (h2, l2) = int.mul_wide(x2, y)
-        let (a2, p2) = int.add_carry(l2, h1, p1)
-        let (b2, q2) = int.add_carry(a2, s2, q1)
-        s1 = b2
-        let (h3, l3) = int.mul_wide(x3, y)
-        let (a3, p3) = int.add_carry(l3, h2, p2)
-        let (b3, q3) = int.add_carry(a3, s3, q2)
-        s2 = b3
-        let (a4, _) = int.add_carry(h3, 0, p3)
-        let (b4, _) = int.add_carry(a4, 0, q3)
-        s3 = b4
-    }
-    (s0, s1, s2, s3)
 }

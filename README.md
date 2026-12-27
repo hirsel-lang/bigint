@@ -47,17 +47,22 @@ package on secrets such as private keys.
   `cmp_u64`, `min`, `max`.
 - Arithmetic: `add`, `sub` (refuses with `Underflow`), `abs_diff`, `mul`,
   `square`, `div_rem`, `div` and `rem` (refuse a zero divisor with
-  `DivisionByZero`). Products whose two factors both have at least 32 words use
-  Karatsuba, a chunk at a time when one is longer, and the schoolbook method
-  handles the rest. Factors of nearly equal length use Toom-3 from 110 words
-  (170 for a square). Number-theoretic transforms modulo two primes, in exact
-  integer arithmetic, take over from about 650 words. Next to a much longer
-  factor they do from about 80 to 150 words, a chunk at a time with the shorter
-  factor transformed once. `square`, `pow` and `mod_pow` form each product of two different words of a square once. Division by fewer than 24 words, or for a quotient that short,
-  is Knuth's Algorithm D with a precomputed reciprocal. Longer ones divide
-  recursively by Burnikel and Ziegler's method.
+  `DivisionByZero`). Products whose two factors both have at least 46 words use
+  Karatsuba (84 for a square), a chunk at a time when one is longer, and the
+  schoolbook method handles the rest. Factors of nearly equal length use Toom-3
+  from 270 words (250 for a square). Number-theoretic transforms modulo two
+  primes, in exact integer arithmetic, take over from about 1100 words. Next to
+  a much longer factor they do from about 160 to 200 words, a chunk at a time
+  with the shorter factor transformed once. `square`, `pow` and `mod_pow` form
+  each product of two different words of a square once. Division by fewer than
+  24 words, or for a quotient that short, is Knuth's Algorithm D with a
+  precomputed reciprocal. Longer ones divide recursively by Burnikel and
+  Ziegler's method.
 - In place: `add_assign`, `sub_assign` (leaves `a` unchanged on `Underflow`)
   and `mul_assign`.
+- Into a value you keep: `add_to`, `sub_to` (leaves `out` unchanged on
+  `Underflow`), `mul_to` and `square_to` write their result over `out` and
+  allocate for it only when it has no room.
 - Word operands, each one pass over the limbs and each with an `_assign`
   form that works in place: `add_u32`, `add_u64`, `sub_u64`, `mul_u32`,
   `mul_u64`, `mul_add_u32` and `mul_add_u64` (`a * m + c`), `div_rem_u32` and

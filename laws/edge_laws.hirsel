@@ -229,22 +229,22 @@ fn residue(a: bigint.biguint.BigUint, p: u32) -> u64 {
 fn products_where_the_kernels_hand_over() {
     let sizes: Inline[
         u64,
-        20,
-    ] = [1, 2, 3, 7, 8, 9, 15, 17, 18, 24, 26, 61, 63, 64, 65, 126, 127, 128, 129, 385]
+        23,
+    ] = [1, 2, 3, 7, 8, 9, 15, 17, 18, 24, 26, 61, 63, 64, 65, 90, 91, 93, 126, 127, 128, 129, 385]
     for m in sizes {
         for n in sizes {
             check_product(m, n)
         }
     }
-    // Toom-3, with the top pieces full and short.
-    let thirds: Inline[u64, 4] = [220, 227, 340, 1100]
+    // A square's first Karatsuba level, and Toom-3 with the top pieces full and short.
+    let thirds: Inline[u64, 13] = [166, 167, 169, 220, 227, 340, 499, 505, 538, 539, 541, 547, 1100]
     for n in thirds {
         check_product(n, n)
     }
     check_product(600, 420)
     // Transforms, at lengths of a power of two and of three times one, and with
     // the most words that points of 56 and 55 bits can take.
-    let long: Inline[u64, 5] = [1300, 1700, 2400, 3584, 14080]
+    let long: Inline[u64, 7] = [1300, 1700, 2198, 2202, 2400, 3584, 14080]
     for n in long {
         check_product(n, n)
     }
@@ -273,6 +273,20 @@ fn check_product(m: u64, n: u64) {
             assert(residue(bigint.biguint.square(a), p) == x * x % modulus)
         }
     }
+    // One output reused for results longer and shorter than what it holds.
+    let mut out = patterned(m + n + 3, 5)
+    bigint.biguint.mul_to(mut out, a, b)
+    assert(out == product)
+    bigint.biguint.add_to(mut out, full, low)
+    assert(bigint.biguint.add(out, high) == restored)
+    assert(bigint.biguint.sub_to(mut out, less_one(low), low) == Error(Underflow))
+    assert(bigint.biguint.add(out, high) == restored)
+    let sum = clone(out)
+    assert(bigint.biguint.sub_to(mut out, sum, low) == Ok(()))
+    assert(out == full)
+    bigint.biguint.square_to(mut out, less_one(low))
+    let restored_square = bigint.biguint.add(bigint.biguint.add(out, low), low)
+    assert(restored_square == bigint.biguint.add_u32(power_of_two(2 * n), 1))
 }
 
 fn less_one(a: bigint.biguint.BigUint) -> bigint.biguint.BigUint {
@@ -432,7 +446,22 @@ fn window_powers_against_binary() {
 
 @test
 fn products_against_schoolbook() {
-    for n in [31u64, 32u64, 33u64, 63u64, 64u64, 65u64, 109u64, 110u64, 128u64] {
+    for n in [
+        31u64,
+        32u64,
+        33u64,
+        45u64,
+        46u64,
+        47u64,
+        63u64,
+        64u64,
+        65u64,
+        93u64,
+        109u64,
+        110u64,
+        128u64,
+        270u64,
+    ] {
         for m in [n, n + 1, 2 * n - 1, 3 * n + 31] {
             let x = patterned(2 * n, 987)
             let y = patterned(2 * m, 123)

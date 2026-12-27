@@ -105,6 +105,11 @@ pub fn add(a: BigUint, b: BigUint) -> BigUint {
     BigUint(limbs: limbs.add(a.limbs, b.limbs))
 }
 
+/// out = a + b without a fresh allocation when out has room.
+pub fn add_to(mut out: BigUint, a: BigUint, b: BigUint) {
+    limbs.add_to(mut out.limbs, a.limbs, b.limbs)
+}
+
 /// a += b without a fresh allocation when a has room.
 pub fn add_assign(mut a: BigUint, b: BigUint) {
     limbs.add_assign(mut a.limbs, b.limbs)
@@ -116,6 +121,16 @@ pub fn sub(a: BigUint, b: BigUint) -> Result[BigUint, bigint.Error] {
         return Error(Underflow)
     }
     Ok(BigUint(limbs: limbs.sub(a.limbs, b.limbs)))
+}
+
+/// out = a - b without a fresh allocation when out has room, or Underflow with
+/// out unchanged when b > a.
+pub fn sub_to(mut out: BigUint, a: BigUint, b: BigUint) -> Result[(), bigint.Error] {
+    if limbs.cmp(a.limbs, b.limbs) == Less {
+        return Error(Underflow)
+    }
+    limbs.sub_to(mut out.limbs, a.limbs, b.limbs)
+    Ok(())
 }
 
 /// a -= b, or Underflow with a unchanged when b > a.
@@ -145,6 +160,11 @@ pub fn mul(a: BigUint, b: BigUint) -> BigUint {
     BigUint(limbs: limbs.mul(a.limbs, b.limbs))
 }
 
+/// out = a * b without a fresh allocation when out has room.
+pub fn mul_to(mut out: BigUint, a: BigUint, b: BigUint) {
+    limbs.mul_to(mut out.limbs, a.limbs, b.limbs)
+}
+
 pub fn mul_assign(mut a: BigUint, b: BigUint) {
     let product = limbs.mul(a.limbs, b.limbs)
     a.limbs = product
@@ -152,6 +172,11 @@ pub fn mul_assign(mut a: BigUint, b: BigUint) {
 
 pub fn square(a: BigUint) -> BigUint {
     BigUint(limbs: limbs.square(a.limbs))
+}
+
+/// out = a^2 without a fresh allocation when out has room.
+pub fn square_to(mut out: BigUint, a: BigUint) {
+    limbs.square_to(mut out.limbs, a.limbs)
 }
 
 /// (a / b, a % b), or DivisionByZero. Long operands divide recursively, so
