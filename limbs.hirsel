@@ -1823,10 +1823,68 @@ fn is_power_of_two_radix(radix: u32) -> bool {
     radix & (radix - 1) == 0
 }
 
+const DECIMAL_BASE: u64 = 10000000000000000000
+
+const DECIMAL_INV: u64 = 15581492618384294730
+
+// Möller and Granlund, Algorithm 4: exact (high * 2^64 + low) / d and remainder
+// for d >= 2^63, high < d, and inv = floor((2^128 - 1) / d) - 2^64.
+fn reciprocal_step(high: u64, low: u64, d: u64, inv: u64) -> (u64, u64) noalloc {
+    let (hi, lo) = int.mul_wide(inv, high)
+    let q0 = int.wrapping_add(lo, low)
+    let bq = int.wrapping_add(hi, high)
+    let q1 = if q0 < low {
+        int.wrapping_add(bq, 2)
+    } else {
+        int.wrapping_add(bq, 1)
+    }
+    let r0 = int.wrapping_sub(low, int.wrapping_mul(q1, d))
+    let mut r = if r0 > q0 {
+        int.wrapping_add(r0, d)
+    } else {
+        r0
+    }
+    let mut q = if r0 > q0 {
+        int.wrapping_sub(q1, 1)
+    } else {
+        q1
+    }
+    if r >= d {
+        q = int.wrapping_add(q, 1)
+        r -= d
+    }
+    (q, r)
+}
+
+fn div_rem_word_norm_pair(mut a: List[u64], d: u64, inv: u64) -> (u64, u64) noalloc {
+    let mut i = list.len(a) - 1
+    let top = a[i]
+    let mut r1 = top
+    let mut r2 = 0u64
+    if top >= d {
+        r1 = top - d
+        r2 = 1
+    }
+    list.truncate(mut a, i)
+    while i > 0 {
+        i -= 1
+        let (q1, n1) = reciprocal_step(r1, a[i], d, inv)
+        let (q2, n2) = reciprocal_step(r2, q1, d, inv)
+        a[i] = q2
+        r1 = n1
+        r2 = n2
+    }
+    let last = list.len(a) - 1
+    if a[last] == 0 {
+        list.truncate(mut a, last)
+    }
+    (r1, r2)
+}
+
 // Digits of a chunk and radix^digits: the largest power of radix below 2^64.
 fn chunk(radix: u32) -> (u64, u64) {
     if radix == 10 {
-        return (19, 10000000000000000000)
+        return (19, DECIMAL_BASE)
     }
     let r: u64 = int.widen(radix)
     let limit = int.U64_MAX / r
@@ -1905,6 +1963,77 @@ fn div_rem_power(a: List[u64], p: Power) -> (List[u64], List[u64]) {
     (q, r)
 }
 
+fn write_decimal_chunks(take a: List[u64], s: Split, level: u64, mut out: List[u64], at: u64) {
+    if level == 0 {
+        let mut rest = a
+        let mut i = at
+        while list.len(rest) >= 2 {
+            let (c0, c1) = div_rem_word_norm_pair(mut rest, DECIMAL_BASE, DECIMAL_INV)
+            out[i] = c0
+            out[i + 1] = c1
+            i += 2
+        }
+        while list.len(rest) > 0 {
+            out[i] = div_rem_word(mut rest, DECIMAL_BASE)
+            i += 1
+        }
+        return
+    }
+    let below = level - 1
+    let (q, r) = div_rem_power(a, s.powers[below])
+    write_decimal_chunks(take q, s, below, mut out, at + (s.leaf << below))
+    write_decimal_chunks(take r, s, below, mut out, at)
+}
+
+fn to_decimal_chunks(a: List[u64]) -> List[u64] {
+    if list.len(a) == 2 {
+        let top = a[1]
+        let mut r1 = top
+        let mut r2 = 0u64
+        if top >= DECIMAL_BASE {
+            r1 = top - DECIMAL_BASE
+            r2 = 1
+        }
+        let (q1, c0) = reciprocal_step(r1, a[0], DECIMAL_BASE, DECIMAL_INV)
+        let (q2, c1) = if r2 == 0 {
+            if q1 >= DECIMAL_BASE {
+                (1u64, q1 - DECIMAL_BASE)
+            } else {
+                (0u64, q1)
+            }
+        } else {
+            reciprocal_step(1, q1, DECIMAL_BASE, DECIMAL_INV)
+        }
+        let mut out: List[u64] = list.with_capacity(3)
+        list.push(mut out, c0)
+        list.push(mut out, c1)
+        if q2 != 0 {
+            list.push(mut out, q2)
+        }
+        return out
+    }
+    let estimate = bit_len(a) / 63 + 1
+    if estimate <= 2 * PRINT {
+        let mut rest = dup(a)
+        let mut out: List[u64] = list.with_capacity(estimate)
+        while list.len(rest) >= 2 {
+            let (c0, c1) = div_rem_word_norm_pair(mut rest, DECIMAL_BASE, DECIMAL_INV)
+            list.push(mut out, c0)
+            list.push(mut out, c1)
+        }
+        while list.len(rest) > 0 {
+            list.push(mut out, div_rem_word(mut rest, DECIMAL_BASE))
+        }
+        return out
+    }
+    let s = split(estimate, DECIMAL_BASE, PRINT)
+    let depth = list.len(s.powers)
+    let mut out: List[u64] = list.filled(s.leaf << depth, 0)
+    write_decimal_chunks(dup(a), s, depth, mut out, 0)
+    normalize(mut out)
+    out
+}
+
 // Writes the chunks of a into out from at, where they are zero. The value is
 // below base^(leaf * 2^level).
 fn write_chunks(take a: List[u64], s: Split, level: u64, mut out: List[u64], at: u64) {
@@ -1941,6 +2070,27 @@ fn to_chunks(a: List[u64], base: u64) -> List[u64] {
     write_chunks(dup(a), s, depth, mut out, 0)
     normalize(mut out)
     out
+}
+
+fn decimal_text(a: List[u64], negative: bool) -> String {
+    let chunks = to_decimal_chunks(a)
+    let mut i = list.len(chunks)
+    let sign: u64 = if negative {
+        1
+    } else {
+        0
+    }
+    let mut out = string.with_capacity(sign + i * 19)
+    if negative {
+        string.push_char(mut out, '-')
+    }
+    i -= 1
+    string.push_radix(mut out, chunks[i], 10, 0, '0')
+    while i != 0 {
+        i -= 1
+        string.push_radix(mut out, chunks[i], 10, 19, '0')
+    }
+    take out
 }
 
 const HUNDRED_MILLION: u64 = 100000000
@@ -1997,6 +2147,9 @@ pkg fn radix_text(a: List[u64], radix: u32, negative: bool) -> String {
         }
         string.push_radix(mut out, a[0], radix, 0, '0')
         return take out
+    }
+    if radix == 10 {
+        return decimal_text(a, negative)
     }
     let (digits, base) = chunk(radix)
     let chunks = to_chunks(a, base)
