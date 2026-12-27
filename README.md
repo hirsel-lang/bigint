@@ -48,9 +48,9 @@ package on secrets such as private keys.
 - Arithmetic: `add`, `sub` (refuses with `Underflow`), `abs_diff`, `mul`,
   `square`, `div_rem`, `div` and `rem` (refuse a zero divisor with
   `DivisionByZero`). Products whose two factors both have at least 46 words use
-  Karatsuba (84 for a square), a chunk at a time when one is longer, and the
+  Karatsuba (92 for a square), a chunk at a time when one is longer, and the
   schoolbook method handles the rest. Factors of nearly equal length use Toom-3
-  from 270 words (300 for a square). Number-theoretic transforms modulo two
+  from 220 words (280 for a square). Number-theoretic transforms modulo two
   primes, in exact integer arithmetic, take over from about 1100 words. Next to
   a much longer factor they do from about 160 to 200 words, a chunk at a time
   with the shorter factor transformed once. `square`, `pow` and `mod_pow` form
@@ -153,7 +153,7 @@ of untrusted digit strings before parsing them.
 `laws/vectors.hirsel` is a frozen corpus whose expected values were computed
 by CPython's built-in `int`, an oracle independent of this library. The
 generator was retired after commit 67f2578; extend the corpus by appending lines
-checked against another independent implementation. Its 2,812 cases cover:
+checked against another independent implementation. Its 2,816 cases cover:
 
 - 0, 1 and the limb and word boundaries 2^32 - 1, 2^32, 2^64 - 1 and 2^64,
   each with both signs.
@@ -163,7 +163,7 @@ checked against another independent implementation. Its 2,812 cases cover:
   crossover.
 - 24 divisions found by simulating Algorithm D that take its rare add-back
   step, and 8 with operands from 48 to 144 words that divide recursively.
-- `pow`, `mod_pow` up to 2^521 - 1, `isqrt` on exact squares and their
+- `pow`, `mod_pow` up to 2^521 - 1 and 2^512 - 569, `isqrt` on exact squares and their
   neighbours, the word and fused operations, shifts by 0 to 1000 bits, radix
   2 to 36 round trips up to 2,470 digits, and unsigned and two's complement bytes.
 - Exact word division of single numbers and matrix pairs whose sums are

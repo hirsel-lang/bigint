@@ -94,7 +94,7 @@ pub fn min(a: BigUint, b: BigUint) -> BigUint {
 }
 
 pub fn max(a: BigUint, b: BigUint) -> BigUint {
-    if limbs.cmp(a.limbs, b.limbs) == Less {
+    if limbs.less(a.limbs, b.limbs) {
         clone(b)
     } else {
         clone(a)
@@ -117,7 +117,7 @@ pub fn add_assign(mut a: BigUint, b: BigUint) {
 
 /// a - b, or Underflow when b > a.
 pub fn sub(a: BigUint, b: BigUint) -> Result[BigUint, bigint.Error] {
-    if limbs.cmp(a.limbs, b.limbs) == Less {
+    if limbs.less(a.limbs, b.limbs) {
         return Error(Underflow)
     }
     Ok(BigUint(limbs: limbs.sub(a.limbs, b.limbs)))
@@ -126,7 +126,7 @@ pub fn sub(a: BigUint, b: BigUint) -> Result[BigUint, bigint.Error] {
 /// out = a - b without a fresh allocation when out has room, or Underflow with
 /// out unchanged when b > a.
 pub fn sub_to(mut out: BigUint, a: BigUint, b: BigUint) -> Result[(), bigint.Error] {
-    if limbs.cmp(a.limbs, b.limbs) == Less {
+    if limbs.less(a.limbs, b.limbs) {
         return Error(Underflow)
     }
     limbs.sub_to(mut out.limbs, a.limbs, b.limbs)
@@ -135,7 +135,7 @@ pub fn sub_to(mut out: BigUint, a: BigUint, b: BigUint) -> Result[(), bigint.Err
 
 /// a -= b, or Underflow with a unchanged when b > a.
 pub fn sub_assign(mut a: BigUint, b: BigUint) -> Result[(), bigint.Error] {
-    if limbs.cmp(a.limbs, b.limbs) == Less {
+    if limbs.less(a.limbs, b.limbs) {
         return Error(Underflow)
     }
     limbs.sub_assign(mut a.limbs, b.limbs)
@@ -148,7 +148,7 @@ pkg fn sub_unchecked(a: BigUint, b: BigUint) -> BigUint {
 
 /// |a - b|.
 pub fn abs_diff(a: BigUint, b: BigUint) -> BigUint {
-    if limbs.cmp(a.limbs, b.limbs) == Less {
+    if limbs.less(a.limbs, b.limbs) {
         BigUint(limbs: limbs.sub(b.limbs, a.limbs))
     } else {
         BigUint(limbs: limbs.sub(a.limbs, b.limbs))

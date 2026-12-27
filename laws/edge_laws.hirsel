@@ -140,6 +140,12 @@ fn refusals() {
     assert(a == u("21474836487"))
     assert(bigint.biguint.sub_mul_u32_assign(mut a, u("4294967296"), 5) == Ok(()))
     assert(a == u("7"))
+    // Numbers that differ only below an equal highest word:
+    // 5*2^128 + 7 and 5*2^128 + 8.
+    let small = u("1701411834604692317316873037158841057287")
+    let large = u("1701411834604692317316873037158841057288")
+    assert(bigint.biguint.sub(small, large) == Error(Underflow))
+    assert(bigint.biguint.sub(large, small) == Ok(bigint.biguint.one()))
 }
 
 @test
@@ -251,6 +257,12 @@ fn products_where_the_kernels_hand_over() {
     check_product(4000, 1201)
     // A chunk of the longer factor at a time, the last one short.
     check_product(9001, 361)
+    // A sum whose carry goes into a word that the output already has:
+    // 2^128 - 1 twice, into 2^128.
+    let ones = u("340282366920938463463374607431768211455")
+    let mut out = u("340282366920938463463374607431768211456")
+    bigint.biguint.add_to(mut out, ones, ones)
+    assert(out == u("680564733841876926926749214863536422910"))
 }
 
 fn check_product(m: u64, n: u64) {
