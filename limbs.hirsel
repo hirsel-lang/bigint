@@ -217,13 +217,20 @@ fn sub_row(mut a: List[u64], at: u64, b: List[u64], x: u64) -> u64 noalloc {
     let mut k = at
     for y in b {
         let (hi, lo) = int.mul_wide(x, y)
-        let (p, c) = int.add_carry(lo, owed, false)
-        let (d, e) = int.sub_borrow(a[k], p, false)
-        a[k] = d
+        let ak = a[k]
+        let s = int.wrapping_sub(ak, lo)
+        let h = if ak < lo {
+            int.wrapping_add(hi, 1)
+        } else {
+            hi
+        }
+        a[k] = int.wrapping_sub(s, owed)
         k = int.wrapping_add(k, 1)
-        let (h, _) = int.add_carry(hi, 0, c)
-        let (g, _) = int.add_carry(h, 0, e)
-        owed = g
+        owed = if s < owed {
+            int.wrapping_add(h, 1)
+        } else {
+            h
+        }
     }
     owed
 }
