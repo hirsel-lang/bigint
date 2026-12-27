@@ -237,7 +237,7 @@ fn products_where_the_kernels_hand_over() {
         }
     }
     // A square's first Karatsuba level, and Toom-3 with the top pieces full and short.
-    let thirds: Inline[u64, 13] = [166, 167, 169, 220, 227, 340, 499, 505, 538, 539, 541, 547, 1100]
+    let thirds: Inline[u64, 13] = [166, 167, 169, 220, 227, 340, 538, 539, 541, 547, 599, 601, 1100]
     for n in thirds {
         check_product(n, n)
     }

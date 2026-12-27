@@ -10,14 +10,14 @@ const KARATSUBA: u64 = 46
 
 // Below this many words a square is an ordinary product. From KARATSUBA_SQUARE
 // words up it is a Karatsuba one.
-const SQUARE: u64 = 9
+const SQUARE: u64 = 8
 
 const KARATSUBA_SQUARE: u64 = 84
 
 // Factors of nearly equal length multiply by Toom-3 from here.
 const TOOM: u64 = 270
 
-const TOOM_SQUARE: u64 = 250
+const TOOM_SQUARE: u64 = 300
 
 // With this many words in the shorter factor and so many in both, transform.plan
 // and rows_cost decide. Transforms win next to a much longer factor from about
@@ -289,6 +289,269 @@ fn put_four(mut a: List[u64], at: u64, x: Four) noalloc {
     a[at + 3] = x.d
 }
 
+// (s0, s1, s2) + high * 2^64 + low, sums of three words, low word first.
+fn sum_of(s0: u64, s1: u64, s2: u64, high: u64, low: u64) -> (u64, u64, u64) noalloc {
+    let t0 = int.wrapping_add(s0, low)
+    let (t1, c) = int.add_carry(s1, high, t0 < low)
+    let (t2, _) = int.add_carry(s2, 0, c)
+    (t0, t1, t2)
+}
+
+// high * 2^64 + low + x, where high holds only carries.
+fn start(low: u64, high: u64, x: u64) -> (u64, u64) noalloc {
+    let sum = int.wrapping_add(low, x)
+    let (h, _) = int.add_carry(high, 0, sum < x)
+    (sum, h)
+}
+
+// (s0, s1, s2) + x * y. Written out, since through sum_of the carry leaves the
+// processor's flag.
+fn more(s0: u64, s1: u64, s2: u64, x: u64, y: u64) -> (u64, u64, u64) noalloc {
+    let (high, low) = int.mul_wide(x, y)
+    let t0 = int.wrapping_add(s0, low)
+    let (t1, c) = int.add_carry(s1, high, t0 < low)
+    let (t2, _) = int.add_carry(s2, 0, c)
+    (t0, t1, t2)
+}
+
+// (s0, s1, s2) + x.
+fn with(s0: u64, s1: u64, s2: u64, x: u64) -> (u64, u64, u64) noalloc {
+    let t0 = int.wrapping_add(s0, x)
+    let (t1, c) = int.add_carry(s1, 0, t0 < x)
+    let (t2, _) = int.add_carry(s2, 0, c)
+    (t0, t1, t2)
+}
+
+// Adds b * x into out from at, x being eight words and b no fewer. Every word
+// is finished at once from the products that end in it, so only a sum of three
+// words is carried from one to the next. Returns the carry out of the word
+// eight past b's.
+fn add_eight_rows(mut out: List[u64], at: u64, b: List[u64], x: List[u64]) -> u64 noalloc {
+    let (s0, s1) = first_eight(mut out, at, b, x)
+    if list.len(b) == 8 {
+        return past_eight(mut out, at + 8, b, x, s0, s1)
+    }
+    rest_of_eight(mut out, at + 8, b, x, s0, s1, 0)
+}
+
+// The first eight words of out + b * x, and the sum left for the ninth.
+fn first_eight(mut out: List[u64], at: u64, b: List[u64], by: List[u64]) -> (u64, u64) noalloc {
+    let y = list.slice(b, 0, 8)
+    let x = list.slice(by, 0, 8)
+    let k = at
+    let (s0, s1, s2) = with(0, 0, 0, out[k])
+    let (s0, s1, s2) = more(s0, s1, s2, x[0], y[0])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let k = int.wrapping_add(at, 1)
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    let (s0, s1, s2) = more(s0, s1, s2, x[0], y[1])
+    let (s0, s1, s2) = more(s0, s1, s2, x[1], y[0])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let k = int.wrapping_add(at, 2)
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    let (s0, s1, s2) = more(s0, s1, s2, x[0], y[2])
+    let (s0, s1, s2) = more(s0, s1, s2, x[1], y[1])
+    let (s0, s1, s2) = more(s0, s1, s2, x[2], y[0])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let k = int.wrapping_add(at, 3)
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    let (s0, s1, s2) = more(s0, s1, s2, x[0], y[3])
+    let (s0, s1, s2) = more(s0, s1, s2, x[1], y[2])
+    let (s0, s1, s2) = more(s0, s1, s2, x[2], y[1])
+    let (s0, s1, s2) = more(s0, s1, s2, x[3], y[0])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let k = int.wrapping_add(at, 4)
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    let (s0, s1, s2) = more(s0, s1, s2, x[0], y[4])
+    let (s0, s1, s2) = more(s0, s1, s2, x[1], y[3])
+    let (s0, s1, s2) = more(s0, s1, s2, x[2], y[2])
+    let (s0, s1, s2) = more(s0, s1, s2, x[3], y[1])
+    let (s0, s1, s2) = more(s0, s1, s2, x[4], y[0])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let k = int.wrapping_add(at, 5)
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    let (s0, s1, s2) = more(s0, s1, s2, x[0], y[5])
+    let (s0, s1, s2) = more(s0, s1, s2, x[1], y[4])
+    let (s0, s1, s2) = more(s0, s1, s2, x[2], y[3])
+    let (s0, s1, s2) = more(s0, s1, s2, x[3], y[2])
+    let (s0, s1, s2) = more(s0, s1, s2, x[4], y[1])
+    let (s0, s1, s2) = more(s0, s1, s2, x[5], y[0])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let k = int.wrapping_add(at, 6)
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    let (s0, s1, s2) = more(s0, s1, s2, x[0], y[6])
+    let (s0, s1, s2) = more(s0, s1, s2, x[1], y[5])
+    let (s0, s1, s2) = more(s0, s1, s2, x[2], y[4])
+    let (s0, s1, s2) = more(s0, s1, s2, x[3], y[3])
+    let (s0, s1, s2) = more(s0, s1, s2, x[4], y[2])
+    let (s0, s1, s2) = more(s0, s1, s2, x[5], y[1])
+    let (s0, s1, s2) = more(s0, s1, s2, x[6], y[0])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let k = int.wrapping_add(at, 7)
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    let (s0, s1, s2) = more(s0, s1, s2, x[0], y[7])
+    let (s0, s1, s2) = more(s0, s1, s2, x[1], y[6])
+    let (s0, s1, s2) = more(s0, s1, s2, x[2], y[5])
+    let (s0, s1, s2) = more(s0, s1, s2, x[3], y[4])
+    let (s0, s1, s2) = more(s0, s1, s2, x[4], y[3])
+    let (s0, s1, s2) = more(s0, s1, s2, x[5], y[2])
+    let (s0, s1, s2) = more(s0, s1, s2, x[6], y[1])
+    let (s0, s1, s2) = more(s0, s1, s2, x[7], y[0])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    (s0, s1)
+}
+
+// The eight words of out + b * x past the last of b, given b's last eight
+// and the sum left for them. Returns the carry out of them.
+fn past_eight(
+    mut out: List[u64],
+    at: u64,
+    b: List[u64],
+    by: List[u64],
+    low: u64,
+    high: u64,
+) -> u64 noalloc {
+    let y = list.slice(b, 0, 8)
+    let x = list.slice(by, 0, 8)
+    let (s0, s1, s2) = (low, high, 0u64)
+    let k = at
+    let (s0, s1, s2) = more(s0, s1, s2, x[1], y[7])
+    let (s0, s1, s2) = more(s0, s1, s2, x[2], y[6])
+    let (s0, s1, s2) = more(s0, s1, s2, x[3], y[5])
+    let (s0, s1, s2) = more(s0, s1, s2, x[4], y[4])
+    let (s0, s1, s2) = more(s0, s1, s2, x[5], y[3])
+    let (s0, s1, s2) = more(s0, s1, s2, x[6], y[2])
+    let (s0, s1, s2) = more(s0, s1, s2, x[7], y[1])
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let k = int.wrapping_add(at, 1)
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    let (s0, s1, s2) = more(s0, s1, s2, x[2], y[7])
+    let (s0, s1, s2) = more(s0, s1, s2, x[3], y[6])
+    let (s0, s1, s2) = more(s0, s1, s2, x[4], y[5])
+    let (s0, s1, s2) = more(s0, s1, s2, x[5], y[4])
+    let (s0, s1, s2) = more(s0, s1, s2, x[6], y[3])
+    let (s0, s1, s2) = more(s0, s1, s2, x[7], y[2])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let k = int.wrapping_add(at, 2)
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    let (s0, s1, s2) = more(s0, s1, s2, x[3], y[7])
+    let (s0, s1, s2) = more(s0, s1, s2, x[4], y[6])
+    let (s0, s1, s2) = more(s0, s1, s2, x[5], y[5])
+    let (s0, s1, s2) = more(s0, s1, s2, x[6], y[4])
+    let (s0, s1, s2) = more(s0, s1, s2, x[7], y[3])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let k = int.wrapping_add(at, 3)
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    let (s0, s1, s2) = more(s0, s1, s2, x[4], y[7])
+    let (s0, s1, s2) = more(s0, s1, s2, x[5], y[6])
+    let (s0, s1, s2) = more(s0, s1, s2, x[6], y[5])
+    let (s0, s1, s2) = more(s0, s1, s2, x[7], y[4])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let k = int.wrapping_add(at, 4)
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    let (s0, s1, s2) = more(s0, s1, s2, x[5], y[7])
+    let (s0, s1, s2) = more(s0, s1, s2, x[6], y[6])
+    let (s0, s1, s2) = more(s0, s1, s2, x[7], y[5])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let k = int.wrapping_add(at, 5)
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    let (s0, s1, s2) = more(s0, s1, s2, x[6], y[7])
+    let (s0, s1, s2) = more(s0, s1, s2, x[7], y[6])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let k = int.wrapping_add(at, 6)
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    let (s0, s1, s2) = more(s0, s1, s2, x[7], y[7])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let (s0, s1, _) = with(s0, s1, s2, out[int.wrapping_add(at, 7)])
+    out[int.wrapping_add(at, 7)] = s0
+    s1
+}
+
+// The words of out + b * x from the ninth, given the sum left for it and a
+// carry into the word eight past b's first. A word sums its own products before
+// the sum left by the word below, so that neighbouring words overlap.
+fn rest_of_eight(
+    mut out: List[u64],
+    at: u64,
+    b: List[u64],
+    by: List[u64],
+    from: u64,
+    over: u64,
+    carry: u64,
+) -> u64 noalloc {
+    let n = list.len(b)
+    let x = list.slice(by, 0, 8)
+    let mut low = from
+    let mut high = over
+    let mut i = 1u64
+    let mut k = at
+    while i + 9 <= n {
+        let y = list.slice(b, i, i + 9)
+        let (s1, s0) = int.mul_wide(x[0], y[7])
+        let (s0, s1, s2) = more(s0, s1, 0, x[1], y[6])
+        let (s0, s1, s2) = more(s0, s1, s2, x[2], y[5])
+        let (s0, s1, s2) = more(s0, s1, s2, x[3], y[4])
+        let (s0, s1, s2) = more(s0, s1, s2, x[4], y[3])
+        let (s0, s1, s2) = more(s0, s1, s2, x[5], y[2])
+        let (s0, s1, s2) = more(s0, s1, s2, x[6], y[1])
+        let (s0, s1, s2) = more(s0, s1, s2, x[7], y[0])
+        let (c0, c1) = start(low, high, out[k])
+        let (s0, s1, s2) = sum_of(s0, s1, s2, c1, c0)
+        out[k] = s0
+        let (l1, h1) = (s1, s2)
+        let (s1, s0) = int.mul_wide(x[0], y[8])
+        let (s0, s1, s2) = more(s0, s1, 0, x[1], y[7])
+        let (s0, s1, s2) = more(s0, s1, s2, x[2], y[6])
+        let (s0, s1, s2) = more(s0, s1, s2, x[3], y[5])
+        let (s0, s1, s2) = more(s0, s1, s2, x[4], y[4])
+        let (s0, s1, s2) = more(s0, s1, s2, x[5], y[3])
+        let (s0, s1, s2) = more(s0, s1, s2, x[6], y[2])
+        let (s0, s1, s2) = more(s0, s1, s2, x[7], y[1])
+        let (c0, c1) = start(l1, h1, out[int.wrapping_add(k, 1)])
+        let (s0, s1, s2) = sum_of(s0, s1, s2, c1, c0)
+        out[int.wrapping_add(k, 1)] = s0
+        low = s1
+        high = s2
+        i = int.wrapping_add(i, 2)
+        k = int.wrapping_add(k, 2)
+    }
+    if i + 8 <= n {
+        let y = list.slice(b, i, i + 8)
+        let (s1, s0) = int.mul_wide(x[0], y[7])
+        let (s0, s1, s2) = more(s0, s1, 0, x[1], y[6])
+        let (s0, s1, s2) = more(s0, s1, s2, x[2], y[5])
+        let (s0, s1, s2) = more(s0, s1, s2, x[3], y[4])
+        let (s0, s1, s2) = more(s0, s1, s2, x[4], y[3])
+        let (s0, s1, s2) = more(s0, s1, s2, x[5], y[2])
+        let (s0, s1, s2) = more(s0, s1, s2, x[6], y[1])
+        let (s0, s1, s2) = more(s0, s1, s2, x[7], y[0])
+        let (c0, c1) = start(low, high, out[k])
+        let (s0, s1, s2) = sum_of(s0, s1, s2, c1, c0)
+        out[k] = s0
+        low = s1
+        high = s2
+        k += 1
+    }
+    let (low, high, _) = with(low, high, 0, carry)
+    past_eight(mut out, k, list.slice(b, n - 8, n), x, low, high)
+}
+
 pkg fn add_assign(mut a: List[u64], b: List[u64]) {
     let have = list.len(a)
     let need = list.len(b)
@@ -323,16 +586,53 @@ pkg fn add_to(mut out: List[u64], a: List[u64], b: List[u64]) {
     }
     resize(mut out, an)
     let mut carry = 0u64
-    for i in 0u64 .. bn {
-        let (h, sum) = plus(0, a[i], b[i])
-        let (next, word) = plus(h, sum, carry)
-        out[i] = word
-        carry = next
+    if bn < 4 {
+        for i in 0u64 .. bn {
+            let (h, sum) = plus(0, a[i], b[i])
+            let (next, word) = plus(h, sum, carry)
+            out[i] = word
+            carry = next
+        }
+    } else {
+        let mut i = 0u64
+        while i + 4 <= bn {
+            let x = list.slice(a, i, i + 4)
+            let y = list.slice(b, i, i + 4)
+            let x0 = x[0]
+            let y0 = y[0]
+            let x1 = x[1]
+            let y1 = y[1]
+            let x2 = x[2]
+            let y2 = y[2]
+            let x3 = x[3]
+            let y3 = y[3]
+            let (_, c) = int.add_carry(carry, int.U64_MAX, false)
+            let (s0, c) = int.add_carry(x0, y0, c)
+            let (s1, c) = int.add_carry(x1, y1, c)
+            let (s2, c) = int.add_carry(x2, y2, c)
+            let (s3, c) = int.add_carry(x3, y3, c)
+            let (next, _) = int.add_carry(0, 0, c)
+            out[int.wrapping_add(i, 3)] = s3
+            out[int.wrapping_add(i, 2)] = s2
+            out[int.wrapping_add(i, 1)] = s1
+            out[i] = s0
+            carry = next
+            i = int.wrapping_add(i, 4)
+        }
+        while i < bn {
+            let (h, sum) = plus(0, a[i], b[i])
+            let (next, word) = plus(h, sum, carry)
+            out[i] = word
+            carry = next
+            i = int.wrapping_add(i, 1)
+        }
     }
-    for i in bn .. an {
-        let (next, word) = plus(0, a[i], carry)
-        out[i] = word
-        carry = next
+    if bn < an {
+        for i in bn .. an {
+            let (next, word) = plus(0, a[i], carry)
+            out[i] = word
+            carry = next
+        }
     }
     if carry != 0 {
         list.push(mut out, carry)
@@ -357,9 +657,36 @@ pkg fn sub(a: List[u64], b: List[u64]) -> List[u64] {
 }
 
 pkg fn sub_to(mut out: List[u64], a: List[u64], b: List[u64]) {
-    resize(mut out, list.len(a))
-    sub_words(mut out, 0, a, b)
-    normalize(mut out)
+    let an = list.len(a)
+    let bn = list.len(b)
+    if list.len(out) != an {
+        resize(mut out, an)
+    }
+    if bn < 4 {
+        let mut owed = 0u64
+        for i in 0u64 .. bn {
+            let (h, rest) = minus(0, a[i], b[i])
+            let (next, word) = minus(h, rest, owed)
+            out[i] = word
+            owed = next
+        }
+        if bn < an {
+            for i in bn .. an {
+                let (next, word) = minus(0, a[i], owed)
+                out[i] = word
+                owed = next
+            }
+        }
+    } else {
+        sub_words(mut out, 0, a, b)
+    }
+    let mut n = an
+    while n > 0 && out[n - 1] == 0 {
+        n -= 1
+    }
+    if n < an {
+        list.truncate(mut out, n)
+    }
 }
 
 // Writes a - b, for a >= b and len(a) >= len(b), over len(a) words of out from
@@ -368,16 +695,48 @@ pkg fn sub_to(mut out: List[u64], a: List[u64], b: List[u64]) {
 fn sub_words(mut out: List[u64], at: u64, a: List[u64], b: List[u64]) noalloc {
     let bn = list.len(b)
     let mut owed = 0u64
-    for i in 0u64 .. bn {
+    let mut i = 0u64
+    let mut held = 0u64
+    while i + 4 <= bn {
+        let x = list.slice(a, i, i + 4)
+        let y = list.slice(b, i, i + 4)
+        let x0 = x[0]
+        let y0 = y[0]
+        let x1 = x[1]
+        let y1 = y[1]
+        let x2 = x[2]
+        let y2 = y[2]
+        let x3 = x[3]
+        let y3 = y[3]
+        let (_, c) = int.add_carry(held, 1, false)
+        let (s0, c) = int.sub_borrow(x0, y0, c)
+        let (s1, c) = int.sub_borrow(x1, y1, c)
+        let (s2, c) = int.sub_borrow(x2, y2, c)
+        let (s3, c) = int.sub_borrow(x3, y3, c)
+        let (next, _) = int.sub_borrow(0, 0, c)
+        let k = at + i
+        out[k + 3] = s3
+        out[k + 2] = s2
+        out[k + 1] = s1
+        out[k] = s0
+        held = next
+        i = int.wrapping_add(i, 4)
+    }
+    owed = int.wrapping_sub(0, held)
+    while i < bn {
         let (h, rest) = minus(0, a[i], b[i])
         let (next, word) = minus(h, rest, owed)
         out[int.wrapping_add(at, i)] = word
         owed = next
+        i = int.wrapping_add(i, 1)
     }
-    for i in bn .. list.len(a) {
-        let (next, word) = minus(0, a[i], owed)
-        out[int.wrapping_add(at, i)] = word
-        owed = next
+    let an = list.len(a)
+    if bn < an {
+        for i in bn .. an {
+            let (next, word) = minus(0, a[i], owed)
+            out[int.wrapping_add(at, i)] = word
+            owed = next
+        }
     }
     return
 }
@@ -822,11 +1181,23 @@ fn mul_rows(mut out: List[u64], at: u64, a: List[u64], b: List[u64]) noalloc {
     let an = list.len(a)
     let bn = list.len(b)
     let mut i = 0u64
+    if bn >= 8 {
+        while i + 8 <= bn {
+            let _ = add_eight_rows(mut out, at + i, a, list.slice(b, i, i + 8))
+            i += 8
+        }
+        if i == bn {
+            return
+        }
+    }
     while i + 4 <= bn {
         let x = Four(a: b[i], b: b[i + 1], c: b[i + 2], d: b[i + 3])
         let past = add_four_rows(mut out, at + i, a, x, Four(a: 0, b: 0, c: 0, d: 0))
         put_four(mut out, at + i + an, past)
         i += 4
+    }
+    if i == bn {
+        return
     }
     while i < bn {
         let carry = add_row(mut out, at + i, a, b[i])
@@ -901,11 +1272,118 @@ fn square_thirds(mut out: List[u64], at: u64, a: List[u64], h: u64) {
     toom.interpolate(mut out, at, at + 2 * n, h, mut one, mut minus, mut two, false)
 }
 
+// Adds the products of two different words among eight into sixteen words of
+// out from at, and returns the carry out of them.
+fn eight_pairs(mut out: List[u64], at: u64, a: List[u64]) -> u64 noalloc {
+    let x = list.slice(a, 0, 8)
+    let (s0, s1, s2) = (0u64, 0u64, 0u64)
+    let k = int.wrapping_add(at, 1)
+    let (s0, s1, s2) = more(s0, s1, s2, x[0], x[1])
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let k = int.wrapping_add(at, 2)
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    let (s0, s1, s2) = more(s0, s1, s2, x[0], x[2])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let k = int.wrapping_add(at, 3)
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    let (s0, s1, s2) = more(s0, s1, s2, x[0], x[3])
+    let (s0, s1, s2) = more(s0, s1, s2, x[1], x[2])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let k = int.wrapping_add(at, 4)
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    let (s0, s1, s2) = more(s0, s1, s2, x[0], x[4])
+    let (s0, s1, s2) = more(s0, s1, s2, x[1], x[3])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let k = int.wrapping_add(at, 5)
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    let (s0, s1, s2) = more(s0, s1, s2, x[0], x[5])
+    let (s0, s1, s2) = more(s0, s1, s2, x[1], x[4])
+    let (s0, s1, s2) = more(s0, s1, s2, x[2], x[3])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let k = int.wrapping_add(at, 6)
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    let (s0, s1, s2) = more(s0, s1, s2, x[0], x[6])
+    let (s0, s1, s2) = more(s0, s1, s2, x[1], x[5])
+    let (s0, s1, s2) = more(s0, s1, s2, x[2], x[4])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let k = int.wrapping_add(at, 7)
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    let (s0, s1, s2) = more(s0, s1, s2, x[0], x[7])
+    let (s0, s1, s2) = more(s0, s1, s2, x[1], x[6])
+    let (s0, s1, s2) = more(s0, s1, s2, x[2], x[5])
+    let (s0, s1, s2) = more(s0, s1, s2, x[3], x[4])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let k = int.wrapping_add(at, 8)
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    let (s0, s1, s2) = more(s0, s1, s2, x[1], x[7])
+    let (s0, s1, s2) = more(s0, s1, s2, x[2], x[6])
+    let (s0, s1, s2) = more(s0, s1, s2, x[3], x[5])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let k = int.wrapping_add(at, 9)
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    let (s0, s1, s2) = more(s0, s1, s2, x[2], x[7])
+    let (s0, s1, s2) = more(s0, s1, s2, x[3], x[6])
+    let (s0, s1, s2) = more(s0, s1, s2, x[4], x[5])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let k = int.wrapping_add(at, 10)
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    let (s0, s1, s2) = more(s0, s1, s2, x[3], x[7])
+    let (s0, s1, s2) = more(s0, s1, s2, x[4], x[6])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let k = int.wrapping_add(at, 11)
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    let (s0, s1, s2) = more(s0, s1, s2, x[4], x[7])
+    let (s0, s1, s2) = more(s0, s1, s2, x[5], x[6])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let k = int.wrapping_add(at, 12)
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    let (s0, s1, s2) = more(s0, s1, s2, x[5], x[7])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let k = int.wrapping_add(at, 13)
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    let (s0, s1, s2) = more(s0, s1, s2, x[6], x[7])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let k = int.wrapping_add(at, 14)
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    out[k] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let k = int.wrapping_add(at, 15)
+    let (s0, s1, s2) = with(s0, s1, s2, out[k])
+    out[k] = s0
+    s1
+}
+
 // Forms each product of two different words once, then doubles their sum and
 // adds the squares of the words.
 fn square_rows(mut out: List[u64], at: u64, a: List[u64]) noalloc {
     let n = list.len(a)
     let mut i = 0u64
+    while i + 16 <= n || i + 8 == n {
+        let x = list.slice(a, i, i + 8)
+        let k = at + 2 * i
+        let carry = eight_pairs(mut out, k, x)
+        i += 8
+        if i < n {
+            let rest = list.slice(a, i, n)
+            let (s0, s1) = first_eight(mut out, k + 8, rest, x)
+            let (s0, s1, _) = with(s0, s1, 0, carry)
+            let _ = rest_of_eight(mut out, k + 16, rest, x, s0, s1, 0)
+        }
+    }
     while i + 4 <= n {
         let x0 = a[i]
         let x1 = a[i + 1]
@@ -940,12 +1418,18 @@ fn square_rows(mut out: List[u64], at: u64, a: List[u64]) noalloc {
     let mut k = at
     let mut carry = 0u64
     for x in a {
-        let u = out[k]
         let v = out[k + 1]
-        let (high, low) = mul_add(x, x, u << 1, carry)
-        let (next, word) = plus(v >> 63, (v << 1) | (u >> 63), high)
-        out[k] = low
-        out[k + 1] = word
+        let u = out[k]
+        let (high, low) = int.mul_wide(x, x)
+        let s0 = int.wrapping_add(low, carry)
+        let (h, _) = int.add_carry(high, 0, s0 < carry)
+        let u2 = u << 1
+        let v2 = (v << 1) | (u >> 63)
+        let t0 = int.wrapping_add(s0, u2)
+        let (t1, c) = int.add_carry(h, v2, t0 < u2)
+        let (next, _) = int.add_carry(v >> 63, 0, c)
+        out[k + 1] = t1
+        out[k] = t0
         carry = next
         k += 2
     }
@@ -1555,6 +2039,102 @@ pkg fn combine_pow2(mut residue: List[u64], even: List[u64], odd: List[u64], bit
     add_assign(mut residue, mul(odd, factor))
 }
 
+// The multiple x of m, below 2^256, that cancels the first four words of t, and
+// the sum that t + m * x leaves for the fifth.
+fn cancel_first(
+    mut x: Inline[u64, 8],
+    words: List[u64],
+    m: List[u64],
+    factor: u64,
+) -> (u64, u64) noalloc {
+    let t = list.slice(words, 0, 8)
+    let y = list.slice(m, 0, 8)
+    let (s0, s1, s2) = with(0, 0, 0, t[0])
+    let x0 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more(s0, s1, s2, x0, y[0])
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let (s0, s1, s2) = with(s0, s1, s2, t[1])
+    let (s0, s1, s2) = more(s0, s1, s2, x0, y[1])
+    let x1 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more(s0, s1, s2, x1, y[0])
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let (s0, s1, s2) = with(s0, s1, s2, t[2])
+    let (s0, s1, s2) = more(s0, s1, s2, x0, y[2])
+    let (s0, s1, s2) = more(s0, s1, s2, x1, y[1])
+    let x2 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more(s0, s1, s2, x2, y[0])
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let (s0, s1, s2) = with(s0, s1, s2, t[3])
+    let (s0, s1, s2) = more(s0, s1, s2, x0, y[3])
+    let (s0, s1, s2) = more(s0, s1, s2, x1, y[2])
+    let (s0, s1, s2) = more(s0, s1, s2, x2, y[1])
+    let x3 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more(s0, s1, s2, x3, y[0])
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    x[0] = x0
+    x[1] = x1
+    x[2] = x2
+    x[3] = x3
+    (s0, s1)
+}
+
+// The four words of the multiple that cancel the next four, and the sum left
+// for the ninth.
+fn cancel_next(
+    mut x: Inline[u64, 8],
+    words: List[u64],
+    m: List[u64],
+    factor: u64,
+    low: u64,
+    high: u64,
+) -> (u64, u64) noalloc {
+    let t = list.slice(words, 0, 8)
+    let y = list.slice(m, 0, 8)
+    let (s0, s1, s2) = with(low, high, 0, t[4])
+    let (s0, s1, s2) = more(s0, s1, s2, x[0], y[4])
+    let (s0, s1, s2) = more(s0, s1, s2, x[1], y[3])
+    let (s0, s1, s2) = more(s0, s1, s2, x[2], y[2])
+    let (s0, s1, s2) = more(s0, s1, s2, x[3], y[1])
+    let x4 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more(s0, s1, s2, x4, y[0])
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let (s0, s1, s2) = with(s0, s1, s2, t[5])
+    let (s0, s1, s2) = more(s0, s1, s2, x[0], y[5])
+    let (s0, s1, s2) = more(s0, s1, s2, x[1], y[4])
+    let (s0, s1, s2) = more(s0, s1, s2, x[2], y[3])
+    let (s0, s1, s2) = more(s0, s1, s2, x[3], y[2])
+    let (s0, s1, s2) = more(s0, s1, s2, x4, y[1])
+    let x5 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more(s0, s1, s2, x5, y[0])
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let (s0, s1, s2) = with(s0, s1, s2, t[6])
+    let (s0, s1, s2) = more(s0, s1, s2, x[0], y[6])
+    let (s0, s1, s2) = more(s0, s1, s2, x[1], y[5])
+    let (s0, s1, s2) = more(s0, s1, s2, x[2], y[4])
+    let (s0, s1, s2) = more(s0, s1, s2, x[3], y[3])
+    let (s0, s1, s2) = more(s0, s1, s2, x4, y[2])
+    let (s0, s1, s2) = more(s0, s1, s2, x5, y[1])
+    let x6 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more(s0, s1, s2, x6, y[0])
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let (s0, s1, s2) = with(s0, s1, s2, t[7])
+    let (s0, s1, s2) = more(s0, s1, s2, x[0], y[7])
+    let (s0, s1, s2) = more(s0, s1, s2, x[1], y[6])
+    let (s0, s1, s2) = more(s0, s1, s2, x[2], y[5])
+    let (s0, s1, s2) = more(s0, s1, s2, x[3], y[4])
+    let (s0, s1, s2) = more(s0, s1, s2, x4, y[3])
+    let (s0, s1, s2) = more(s0, s1, s2, x5, y[2])
+    let (s0, s1, s2) = more(s0, s1, s2, x6, y[1])
+    let x7 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more(s0, s1, s2, x7, y[0])
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    x[4] = x4
+    x[5] = x5
+    x[6] = x6
+    x[7] = x7
+    (s0, s1)
+}
+
 // The multiples of m that cancel four words of t from at, and what their
 // products with m's first four words leave for the words after those.
 fn montgomery_four(t: List[u64], at: u64, m: List[u64], factor: u64) -> (Four, Four) noalloc {
@@ -1628,8 +2208,17 @@ fn montgomery_reduce(mut t: List[u64], m: List[u64], factor: u64) {
     if list.len(t) < 2 * n {
         list.fill(mut t, 2 * n - list.len(t), 0)
     }
-    let mut extra = false
     let mut i = 0u64
+    let mut carry = 0u64
+    while i + 8 <= n {
+        let words = list.slice(t, i, i + 8)
+        let mut x: Inline[u64, 8] = [0; 8]
+        let (s0, s1) = cancel_first(mut x, words, m, factor)
+        let (s0, s1) = cancel_next(mut x, words, m, factor, s0, s1)
+        carry = rest_of_eight(mut t, i + 8, m, inline.as_list(x), s0, s1, carry)
+        i += 8
+    }
+    let mut extra = carry != 0
     while i + 4 <= n {
         let (x, from) = montgomery_four(t, i, m, factor)
         let past = add_four_rows(mut t, i + 4, list.slice(m, 4, n), x, from)
@@ -1690,7 +2279,11 @@ pkg fn montgomery_pow(base: List[u64], exp: List[u64], m: List[u64]) -> List[u64
     let mut first = shl(base, 64 * n)
     rem_in_place(mut first, m)
     let bits = bit_len(exp)
-    let win = if bits >= 80 {
+    let win = if bits >= 1792 {
+        7u64
+    } else if bits >= 672 {
+        6u64
+    } else if bits >= 80 {
         5u64
     } else {
         4u64

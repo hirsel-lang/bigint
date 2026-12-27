@@ -50,7 +50,7 @@ package on secrets such as private keys.
   `DivisionByZero`). Products whose two factors both have at least 46 words use
   Karatsuba (84 for a square), a chunk at a time when one is longer, and the
   schoolbook method handles the rest. Factors of nearly equal length use Toom-3
-  from 270 words (250 for a square). Number-theoretic transforms modulo two
+  from 270 words (300 for a square). Number-theoretic transforms modulo two
   primes, in exact integer arithmetic, take over from about 1100 words. Next to
   a much longer factor they do from about 160 to 200 words, a chunk at a time
   with the shorter factor transformed once. `square`, `pow` and `mod_pow` form
