@@ -85,12 +85,14 @@ fn binary_operations_match_python() {
                 assert(bigint.rem(a, b) == Ok(r))
                 assert(bigint.mod_floor(a, b) == Ok(fr))
             },
-            Error(e) => {
-                assert(e == DivisionByZero)
+            Error(DivisionByZero) => {
                 assert(bigint.div_rem_floor(a, b) == Error(DivisionByZero))
                 for _ in 0u64 .. 4 {
                     list.push(mut out, "z")
                 }
+            },
+            Error(Underflow | Overflow | Invalid | InvalidRadix | TooLarge) => {
+                assert(false)
             },
         }
         list.push(mut out, hx(bigint.bitand(a, b)))
@@ -477,9 +479,9 @@ fn exact_division_and_word_quotients_match_python() {
             match bigint.biguint.quotient_u32(a, b) {
                 Ok(q) => list.push(mut out, "\(q:x)"),
                 Error(Overflow) => list.push(mut out, "over"),
-                Error(e) => {
-                    assert(e == DivisionByZero)
-                    list.push(mut out, "zero")
+                Error(DivisionByZero) => list.push(mut out, "zero"),
+                Error(Underflow | Invalid | InvalidRadix | TooLarge) => {
+                    assert(false)
                 },
             }
         } else {
