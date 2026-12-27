@@ -38,6 +38,12 @@ jobs:
         hirsel.ai/bigint@1/edge_laws/refusals
         hirsel.ai/bigint@1/edge_laws/text_grammar
         hirsel.ai/bigint@1/edge_laws/zero_is_never_negative
+        hirsel.ai/bigint@1/edge_laws/consecutive_fibonacci_gcd
+        hirsel.ai/bigint@1/edge_laws/even_powers_across_word_boundaries
+        hirsel.ai/bigint@1/edge_laws/gcd_matches_euclid_and_scales
+        hirsel.ai/bigint@1/edge_laws/products_against_schoolbook
+        hirsel.ai/bigint@1/edge_laws/round_trip_all_radices
+        hirsel.ai/bigint@1/edge_laws/window_powers_against_binary
 
   consumer:
     name: packed consumer
