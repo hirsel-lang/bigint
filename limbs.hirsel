@@ -3732,6 +3732,9 @@ pkg fn parse_radix(s: Bytes, start: u64, radix: u32) -> Option[List[u64]] {
     if start >= end {
         return None
     }
+    if radix == 16 {
+        return parse_hex(s, start)
+    }
     if is_power_of_two_radix(radix) {
         return parse_bits(s, start, radix)
     }
@@ -3756,6 +3759,30 @@ pkg fn parse_radix(s: Bytes, start: u64, radix: u32) -> Option[List[u64]] {
     }
     let split = split(list.len(chunks), base, PARSE)
     Some(from_chunks(chunks, split, list.len(split.powers)))
+}
+
+fn parse_hex(s: Bytes, start: u64) -> Option[List[u64]] {
+    let end = list.len(s)
+    let odd = (end - start) % 2
+    let mut raw: Bytes = list.with_capacity((end - start) / 2)
+    if !std.hex.decode(mut raw, list.slice(s, start + odd, end)) {
+        return None
+    }
+    let mut out = be_words(raw)
+    if odd == 1 {
+        let top = std.hex.digit(s[start])
+        if top > 15 {
+            return None
+        }
+        let used = list.len(raw) % 8
+        if used == 0 {
+            list.push(mut out, int.widen(top))
+        } else {
+            out[list.len(raw) / 8] |= int.widen(top) << int.narrow(8 * used)
+        }
+    }
+    normalize(mut out)
+    Some(out)
 }
 
 fn parse_bits(s: Bytes, start: u64, radix: u32) -> Option[List[u64]] {
