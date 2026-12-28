@@ -9,6 +9,8 @@ pkg_v1.Package(
         ("bigint.hirsel", "bigint"),
         ("biguint.hirsel", "biguint"),
         ("limbs.hirsel", "limbs"),
+        ("fused.hirsel", "fused"),
+        ("fast16.hirsel", "fast16"),
         ("toom.hirsel", "toom"),
         ("transform.hirsel", "transform"),
     ],

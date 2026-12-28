@@ -1,0 +1,2046 @@
+// Fused Montgomery squaring and multiplication for 4..7 words.
+
+fn more_of(s0: u64, s1: u64, s2: u64, x: u64, y: u64) -> (u64, u64, u64) noalloc {
+    let (high, low) = int.mul_wide(x, y)
+    let t0 = int.wrapping_add(s0, low)
+    let (t1, c) = int.add_carry(high, s1, t0 < low)
+    let (t2, _) = int.add_carry(s2, 0, c)
+    (t0, t1, t2)
+}
+
+pkg fn settle_five(mut a: List[u64], m: List[u64], over: u64) noalloc {
+    if over == 0 {
+        return
+    }
+    let z = list.slice(m, 0, 5)
+    let v = list.slice(a, 0, 5)
+    let a0 = v[0]
+    let m0 = z[0]
+    let a1 = v[1]
+    let m1 = z[1]
+    let a2 = v[2]
+    let m2 = z[2]
+    let a3 = v[3]
+    let m3 = z[3]
+    let a4 = v[4]
+    let m4 = z[4]
+    let (d0, c) = int.sub_borrow(a0, m0, false)
+    let (d1, c) = int.sub_borrow(a1, m1, c)
+    let (d2, c) = int.sub_borrow(a2, m2, c)
+    let (d3, c) = int.sub_borrow(a3, m3, c)
+    let (d4, _) = int.sub_borrow(a4, m4, c)
+    a[4] = d4
+    a[3] = d3
+    a[2] = d2
+    a[1] = d1
+    a[0] = d0
+}
+
+fn fused_square_five_0(
+    mut out: List[u64],
+    mut q: Inline[u64, 5],
+    a: List[u64],
+    m: List[u64],
+    factor: u64,
+) -> (u64, u64) noalloc {
+    let x = list.slice(a, 0, 5)
+    let z = list.slice(m, 0, 5)
+    let (s1, s0) = int.mul_wide(x[0], x[0])
+    let s2 = 0u64
+    let q0 = int.wrapping_mul(s0, factor)
+    let (mh, ml) = int.mul_wide(q0, z[0])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s1 = mt1
+    let s2 = mt2
+    q[0] = q0
+    let (p1, p0) = int.mul_wide(x[0], x[1])
+    let p2 = 0u64
+    let (tt0, tc) = int.add_carry(p0, s1, false)
+    let (tt1, tc) = int.add_carry(p1, s2, tc)
+    let (tt2, _) = int.add_carry(p2, 0, tc)
+    let (s0, tc) = int.add_carry(tt0, p0, false)
+    let (s1, tc) = int.add_carry(tt1, p1, tc)
+    let (s2, _) = int.add_carry(tt2, p2, tc)
+    let (mh, ml) = int.mul_wide(q[0], z[1])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let q1 = int.wrapping_mul(s0, factor)
+    let (mh, ml) = int.mul_wide(q1, z[0])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s1 = mt1
+    let s2 = mt2
+    q[1] = q1
+    let (p1, p0) = int.mul_wide(x[0], x[2])
+    let p2 = 0u64
+    let (tt0, tc) = int.add_carry(p0, s1, false)
+    let (tt1, tc) = int.add_carry(p1, s2, tc)
+    let (tt2, _) = int.add_carry(p2, 0, tc)
+    let (s0, tc) = int.add_carry(tt0, p0, false)
+    let (s1, tc) = int.add_carry(tt1, p1, tc)
+    let (s2, _) = int.add_carry(tt2, p2, tc)
+    let (mh, ml) = int.mul_wide(x[1], x[1])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[0], z[2])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[1], z[1])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let q2 = int.wrapping_mul(s0, factor)
+    let (mh, ml) = int.mul_wide(q2, z[0])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s1 = mt1
+    let s2 = mt2
+    q[2] = q2
+    let (p1, p0) = int.mul_wide(x[0], x[3])
+    let p2 = 0u64
+    let (mh, ml) = int.mul_wide(x[1], x[2])
+    let mt0 = int.wrapping_add(p0, ml)
+    let (mt1, mc) = int.add_carry(mh, p1, mt0 < ml)
+    let (mt2, _) = int.add_carry(p2, 0, mc)
+    let p0 = mt0
+    let p1 = mt1
+    let p2 = mt2
+    let (tt0, tc) = int.add_carry(p0, s1, false)
+    let (tt1, tc) = int.add_carry(p1, s2, tc)
+    let (tt2, _) = int.add_carry(p2, 0, tc)
+    let (s0, tc) = int.add_carry(tt0, p0, false)
+    let (s1, tc) = int.add_carry(tt1, p1, tc)
+    let (s2, _) = int.add_carry(tt2, p2, tc)
+    let (mh, ml) = int.mul_wide(q[0], z[3])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[1], z[2])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[2], z[1])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let q3 = int.wrapping_mul(s0, factor)
+    let (mh, ml) = int.mul_wide(q3, z[0])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s1 = mt1
+    let s2 = mt2
+    q[3] = q3
+    let (p1, p0) = int.mul_wide(x[0], x[4])
+    let p2 = 0u64
+    let (mh, ml) = int.mul_wide(x[1], x[3])
+    let mt0 = int.wrapping_add(p0, ml)
+    let (mt1, mc) = int.add_carry(mh, p1, mt0 < ml)
+    let (mt2, _) = int.add_carry(p2, 0, mc)
+    let p0 = mt0
+    let p1 = mt1
+    let p2 = mt2
+    let (tt0, tc) = int.add_carry(p0, s1, false)
+    let (tt1, tc) = int.add_carry(p1, s2, tc)
+    let (tt2, _) = int.add_carry(p2, 0, tc)
+    let (s0, tc) = int.add_carry(tt0, p0, false)
+    let (s1, tc) = int.add_carry(tt1, p1, tc)
+    let (s2, _) = int.add_carry(tt2, p2, tc)
+    let (mh, ml) = int.mul_wide(x[2], x[2])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[0], z[4])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[1], z[3])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[2], z[2])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[3], z[1])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let q4 = int.wrapping_mul(s0, factor)
+    let (mh, ml) = int.mul_wide(q4, z[0])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s1 = mt1
+    let s2 = mt2
+    q[4] = q4
+    let (p1, p0) = int.mul_wide(x[1], x[4])
+    let p2 = 0u64
+    let (mh, ml) = int.mul_wide(x[2], x[3])
+    let mt0 = int.wrapping_add(p0, ml)
+    let (mt1, mc) = int.add_carry(mh, p1, mt0 < ml)
+    let (mt2, _) = int.add_carry(p2, 0, mc)
+    let p0 = mt0
+    let p1 = mt1
+    let p2 = mt2
+    let (tt0, tc) = int.add_carry(p0, s1, false)
+    let (tt1, tc) = int.add_carry(p1, s2, tc)
+    let (tt2, _) = int.add_carry(p2, 0, tc)
+    let (s0, tc) = int.add_carry(tt0, p0, false)
+    let (s1, tc) = int.add_carry(tt1, p1, tc)
+    let (s2, _) = int.add_carry(tt2, p2, tc)
+    let (mh, ml) = int.mul_wide(q[1], z[4])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[2], z[3])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[3], z[2])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[4], z[1])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    out[0] = s0
+    (s1, s2)
+}
+
+fn fused_square_five_1(
+    mut out: List[u64],
+    q: List[u64],
+    a: List[u64],
+    m: List[u64],
+    low: u64,
+    high: u64,
+) -> u64 noalloc {
+    let x = list.slice(a, 0, 5)
+    let z = list.slice(m, 0, 5)
+    let qq = list.slice(q, 0, 5)
+    let (p1, p0) = int.mul_wide(x[2], x[4])
+    let p2 = 0u64
+    let (tt0, tc) = int.add_carry(p0, low, false)
+    let (tt1, tc) = int.add_carry(p1, high, tc)
+    let (tt2, _) = int.add_carry(p2, 0, tc)
+    let (s0, tc) = int.add_carry(tt0, p0, false)
+    let (s1, tc) = int.add_carry(tt1, p1, tc)
+    let (s2, _) = int.add_carry(tt2, p2, tc)
+    let (mh, ml) = int.mul_wide(x[3], x[3])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(qq[2], z[4])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(qq[3], z[3])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(qq[4], z[2])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    out[1] = s0
+    let (p1, p0) = int.mul_wide(x[3], x[4])
+    let p2 = 0u64
+    let (tt0, tc) = int.add_carry(p0, s1, false)
+    let (tt1, tc) = int.add_carry(p1, s2, tc)
+    let (tt2, _) = int.add_carry(p2, 0, tc)
+    let (s0, tc) = int.add_carry(tt0, p0, false)
+    let (s1, tc) = int.add_carry(tt1, p1, tc)
+    let (s2, _) = int.add_carry(tt2, p2, tc)
+    let (mh, ml) = int.mul_wide(qq[3], z[4])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(qq[4], z[3])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    out[2] = s0
+    let (mh, ml) = int.mul_wide(x[4], x[4])
+    let mt0 = int.wrapping_add(s1, ml)
+    let (mt1, mc) = int.add_carry(mh, s2, mt0 < ml)
+    let (mt2, _) = int.add_carry(0, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(qq[4], z[4])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    out[3] = s0
+    out[4] = s1
+    s2
+}
+
+pkg fn fused_square_five(
+    mut out: List[u64],
+    a: List[u64],
+    m: List[u64],
+    factor: u64,
+) -> u64 noalloc {
+    let mut q: Inline[u64, 5] = [0; 5]
+    let (low, high) = fused_square_five_0(mut out, mut q, a, m, factor)
+    fused_square_five_1(mut out, inline.as_list(q), a, m, low, high)
+}
+
+fn fused_product_five_0(
+    mut q: Inline[u64, 5],
+    a: List[u64],
+    b: List[u64],
+    m: List[u64],
+    factor: u64,
+) -> (u64, u64) noalloc {
+    let x = list.slice(a, 0, 5)
+    let y = list.slice(b, 0, 5)
+    let z = list.slice(m, 0, 5)
+    let (s1, s0) = int.mul_wide(x[0], y[0])
+    let s2 = 0u64
+    let q0 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more_of(s0, s1, s2, q0, z[0])
+    q[0] = q0
+    let (s0, s1, s2) = more_of(s1, s2, 0, x[0], y[1])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], y[0])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[0], z[1])
+    let q1 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more_of(s0, s1, s2, q1, z[0])
+    q[1] = q1
+    let (s0, s1, s2) = more_of(s1, s2, 0, x[0], y[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], y[1])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[2], y[0])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[0], z[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[1], z[1])
+    let q2 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more_of(s0, s1, s2, q2, z[0])
+    q[2] = q2
+    let (s0, s1, s2) = more_of(s1, s2, 0, x[0], y[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], y[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[2], y[1])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[3], y[0])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[0], z[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[1], z[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[2], z[1])
+    let q3 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more_of(s0, s1, s2, q3, z[0])
+    q[3] = q3
+    let (s0, s1, s2) = more_of(s1, s2, 0, x[0], y[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], y[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[2], y[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[3], y[1])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[4], y[0])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[0], z[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[1], z[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[2], z[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[3], z[1])
+    let q4 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more_of(s0, s1, s2, q4, z[0])
+    q[4] = q4
+    (s1, s2)
+}
+
+fn fused_product_five_1(
+    mut out: List[u64],
+    q: List[u64],
+    a: List[u64],
+    b: List[u64],
+    m: List[u64],
+    low: u64,
+    high: u64,
+) -> u64 noalloc {
+    let x = list.slice(a, 0, 5)
+    let y = list.slice(b, 0, 5)
+    let z = list.slice(m, 0, 5)
+    let qq = list.slice(q, 0, 5)
+    let (s0, s1, s2) = more_of(low, high, 0, x[1], y[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[2], y[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[3], y[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[4], y[1])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[1], z[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[2], z[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[3], z[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[4], z[1])
+    out[0] = s0
+    let (s0, s1, s2) = more_of(s1, s2, 0, x[2], y[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[3], y[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[4], y[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[2], z[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[3], z[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[4], z[2])
+    out[1] = s0
+    let (s0, s1, s2) = more_of(s1, s2, 0, x[3], y[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[4], y[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[3], z[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[4], z[3])
+    out[2] = s0
+    let (s0, s1, s2) = more_of(s1, s2, 0, x[4], y[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[4], z[4])
+    out[3] = s0
+    out[4] = s1
+    s2
+}
+
+pkg fn fused_product_five(
+    mut out: List[u64],
+    a: List[u64],
+    b: List[u64],
+    m: List[u64],
+    factor: u64,
+) -> u64 noalloc {
+    let mut q: Inline[u64, 5] = [0; 5]
+    let (low, high) = fused_product_five_0(mut q, a, b, m, factor)
+    fused_product_five_1(mut out, inline.as_list(q), a, b, m, low, high)
+}
+
+pkg fn settle_six(mut a: List[u64], m: List[u64], over: u64) noalloc {
+    if over == 0 {
+        return
+    }
+    let z = list.slice(m, 0, 6)
+    let v = list.slice(a, 0, 6)
+    let a0 = v[0]
+    let m0 = z[0]
+    let a1 = v[1]
+    let m1 = z[1]
+    let a2 = v[2]
+    let m2 = z[2]
+    let a3 = v[3]
+    let m3 = z[3]
+    let a4 = v[4]
+    let m4 = z[4]
+    let a5 = v[5]
+    let m5 = z[5]
+    let (d0, c) = int.sub_borrow(a0, m0, false)
+    let (d1, c) = int.sub_borrow(a1, m1, c)
+    let (d2, c) = int.sub_borrow(a2, m2, c)
+    let (d3, c) = int.sub_borrow(a3, m3, c)
+    let (d4, c) = int.sub_borrow(a4, m4, c)
+    let (d5, _) = int.sub_borrow(a5, m5, c)
+    a[5] = d5
+    a[4] = d4
+    a[3] = d3
+    a[2] = d2
+    a[1] = d1
+    a[0] = d0
+}
+
+fn fused_square_six_0(
+    mut q: Inline[u64, 6],
+    a: List[u64],
+    m: List[u64],
+    factor: u64,
+) -> (u64, u64) noalloc {
+    let x = list.slice(a, 0, 6)
+    let z = list.slice(m, 0, 6)
+    let (s1, s0) = int.mul_wide(x[0], x[0])
+    let s2 = 0u64
+    let q0 = int.wrapping_mul(s0, factor)
+    let (mh, ml) = int.mul_wide(q0, z[0])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s1 = mt1
+    let s2 = mt2
+    q[0] = q0
+    let (p1, p0) = int.mul_wide(x[0], x[1])
+    let p2 = 0u64
+    let (tt0, tc) = int.add_carry(p0, s1, false)
+    let (tt1, tc) = int.add_carry(p1, s2, tc)
+    let (tt2, _) = int.add_carry(p2, 0, tc)
+    let (s0, tc) = int.add_carry(tt0, p0, false)
+    let (s1, tc) = int.add_carry(tt1, p1, tc)
+    let (s2, _) = int.add_carry(tt2, p2, tc)
+    let (mh, ml) = int.mul_wide(q[0], z[1])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let q1 = int.wrapping_mul(s0, factor)
+    let (mh, ml) = int.mul_wide(q1, z[0])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s1 = mt1
+    let s2 = mt2
+    q[1] = q1
+    let (p1, p0) = int.mul_wide(x[0], x[2])
+    let p2 = 0u64
+    let (tt0, tc) = int.add_carry(p0, s1, false)
+    let (tt1, tc) = int.add_carry(p1, s2, tc)
+    let (tt2, _) = int.add_carry(p2, 0, tc)
+    let (s0, tc) = int.add_carry(tt0, p0, false)
+    let (s1, tc) = int.add_carry(tt1, p1, tc)
+    let (s2, _) = int.add_carry(tt2, p2, tc)
+    let (mh, ml) = int.mul_wide(x[1], x[1])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[0], z[2])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[1], z[1])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let q2 = int.wrapping_mul(s0, factor)
+    let (mh, ml) = int.mul_wide(q2, z[0])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s1 = mt1
+    let s2 = mt2
+    q[2] = q2
+    let (p1, p0) = int.mul_wide(x[0], x[3])
+    let p2 = 0u64
+    let (mh, ml) = int.mul_wide(x[1], x[2])
+    let mt0 = int.wrapping_add(p0, ml)
+    let (mt1, mc) = int.add_carry(mh, p1, mt0 < ml)
+    let (mt2, _) = int.add_carry(p2, 0, mc)
+    let p0 = mt0
+    let p1 = mt1
+    let p2 = mt2
+    let (tt0, tc) = int.add_carry(p0, s1, false)
+    let (tt1, tc) = int.add_carry(p1, s2, tc)
+    let (tt2, _) = int.add_carry(p2, 0, tc)
+    let (s0, tc) = int.add_carry(tt0, p0, false)
+    let (s1, tc) = int.add_carry(tt1, p1, tc)
+    let (s2, _) = int.add_carry(tt2, p2, tc)
+    let (mh, ml) = int.mul_wide(q[0], z[3])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[1], z[2])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[2], z[1])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let q3 = int.wrapping_mul(s0, factor)
+    let (mh, ml) = int.mul_wide(q3, z[0])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s1 = mt1
+    let s2 = mt2
+    q[3] = q3
+    let (p1, p0) = int.mul_wide(x[0], x[4])
+    let p2 = 0u64
+    let (mh, ml) = int.mul_wide(x[1], x[3])
+    let mt0 = int.wrapping_add(p0, ml)
+    let (mt1, mc) = int.add_carry(mh, p1, mt0 < ml)
+    let (mt2, _) = int.add_carry(p2, 0, mc)
+    let p0 = mt0
+    let p1 = mt1
+    let p2 = mt2
+    let (tt0, tc) = int.add_carry(p0, s1, false)
+    let (tt1, tc) = int.add_carry(p1, s2, tc)
+    let (tt2, _) = int.add_carry(p2, 0, tc)
+    let (s0, tc) = int.add_carry(tt0, p0, false)
+    let (s1, tc) = int.add_carry(tt1, p1, tc)
+    let (s2, _) = int.add_carry(tt2, p2, tc)
+    let (mh, ml) = int.mul_wide(x[2], x[2])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[0], z[4])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[1], z[3])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[2], z[2])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[3], z[1])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let q4 = int.wrapping_mul(s0, factor)
+    let (mh, ml) = int.mul_wide(q4, z[0])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s1 = mt1
+    let s2 = mt2
+    q[4] = q4
+    (s1, s2)
+}
+
+fn fused_square_six_1(
+    mut out: List[u64],
+    mut q: Inline[u64, 6],
+    a: List[u64],
+    m: List[u64],
+    factor: u64,
+    low: u64,
+    high: u64,
+) -> (u64, u64) noalloc {
+    let x = list.slice(a, 0, 6)
+    let z = list.slice(m, 0, 6)
+    let (p1, p0) = int.mul_wide(x[0], x[5])
+    let p2 = 0u64
+    let (mh, ml) = int.mul_wide(x[1], x[4])
+    let mt0 = int.wrapping_add(p0, ml)
+    let (mt1, mc) = int.add_carry(mh, p1, mt0 < ml)
+    let (mt2, _) = int.add_carry(p2, 0, mc)
+    let p0 = mt0
+    let p1 = mt1
+    let p2 = mt2
+    let (mh, ml) = int.mul_wide(x[2], x[3])
+    let mt0 = int.wrapping_add(p0, ml)
+    let (mt1, mc) = int.add_carry(mh, p1, mt0 < ml)
+    let (mt2, _) = int.add_carry(p2, 0, mc)
+    let p0 = mt0
+    let p1 = mt1
+    let p2 = mt2
+    let (tt0, tc) = int.add_carry(p0, low, false)
+    let (tt1, tc) = int.add_carry(p1, high, tc)
+    let (tt2, _) = int.add_carry(p2, 0, tc)
+    let (s0, tc) = int.add_carry(tt0, p0, false)
+    let (s1, tc) = int.add_carry(tt1, p1, tc)
+    let (s2, _) = int.add_carry(tt2, p2, tc)
+    let (mh, ml) = int.mul_wide(q[0], z[5])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[1], z[4])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[2], z[3])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[3], z[2])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[4], z[1])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let q5 = int.wrapping_mul(s0, factor)
+    let (mh, ml) = int.mul_wide(q5, z[0])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s1 = mt1
+    let s2 = mt2
+    q[5] = q5
+    let (p1, p0) = int.mul_wide(x[1], x[5])
+    let p2 = 0u64
+    let (mh, ml) = int.mul_wide(x[2], x[4])
+    let mt0 = int.wrapping_add(p0, ml)
+    let (mt1, mc) = int.add_carry(mh, p1, mt0 < ml)
+    let (mt2, _) = int.add_carry(p2, 0, mc)
+    let p0 = mt0
+    let p1 = mt1
+    let p2 = mt2
+    let (tt0, tc) = int.add_carry(p0, s1, false)
+    let (tt1, tc) = int.add_carry(p1, s2, tc)
+    let (tt2, _) = int.add_carry(p2, 0, tc)
+    let (s0, tc) = int.add_carry(tt0, p0, false)
+    let (s1, tc) = int.add_carry(tt1, p1, tc)
+    let (s2, _) = int.add_carry(tt2, p2, tc)
+    let (mh, ml) = int.mul_wide(x[3], x[3])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[1], z[5])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[2], z[4])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[3], z[3])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[4], z[2])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[5], z[1])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    out[0] = s0
+    let (p1, p0) = int.mul_wide(x[2], x[5])
+    let p2 = 0u64
+    let (mh, ml) = int.mul_wide(x[3], x[4])
+    let mt0 = int.wrapping_add(p0, ml)
+    let (mt1, mc) = int.add_carry(mh, p1, mt0 < ml)
+    let (mt2, _) = int.add_carry(p2, 0, mc)
+    let p0 = mt0
+    let p1 = mt1
+    let p2 = mt2
+    let (tt0, tc) = int.add_carry(p0, s1, false)
+    let (tt1, tc) = int.add_carry(p1, s2, tc)
+    let (tt2, _) = int.add_carry(p2, 0, tc)
+    let (s0, tc) = int.add_carry(tt0, p0, false)
+    let (s1, tc) = int.add_carry(tt1, p1, tc)
+    let (s2, _) = int.add_carry(tt2, p2, tc)
+    let (mh, ml) = int.mul_wide(q[2], z[5])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[3], z[4])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[4], z[3])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[5], z[2])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    out[1] = s0
+    let (p1, p0) = int.mul_wide(x[3], x[5])
+    let p2 = 0u64
+    let (tt0, tc) = int.add_carry(p0, s1, false)
+    let (tt1, tc) = int.add_carry(p1, s2, tc)
+    let (tt2, _) = int.add_carry(p2, 0, tc)
+    let (s0, tc) = int.add_carry(tt0, p0, false)
+    let (s1, tc) = int.add_carry(tt1, p1, tc)
+    let (s2, _) = int.add_carry(tt2, p2, tc)
+    let (mh, ml) = int.mul_wide(x[4], x[4])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[3], z[5])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[4], z[4])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[5], z[3])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    out[2] = s0
+    (s1, s2)
+}
+
+fn fused_square_six_2(
+    mut out: List[u64],
+    q: List[u64],
+    a: List[u64],
+    m: List[u64],
+    low: u64,
+    high: u64,
+) -> u64 noalloc {
+    let x = list.slice(a, 0, 6)
+    let z = list.slice(m, 0, 6)
+    let qq = list.slice(q, 0, 6)
+    let (p1, p0) = int.mul_wide(x[4], x[5])
+    let p2 = 0u64
+    let (tt0, tc) = int.add_carry(p0, low, false)
+    let (tt1, tc) = int.add_carry(p1, high, tc)
+    let (tt2, _) = int.add_carry(p2, 0, tc)
+    let (s0, tc) = int.add_carry(tt0, p0, false)
+    let (s1, tc) = int.add_carry(tt1, p1, tc)
+    let (s2, _) = int.add_carry(tt2, p2, tc)
+    let (mh, ml) = int.mul_wide(qq[4], z[5])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(qq[5], z[4])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    out[3] = s0
+    let (mh, ml) = int.mul_wide(x[5], x[5])
+    let mt0 = int.wrapping_add(s1, ml)
+    let (mt1, mc) = int.add_carry(mh, s2, mt0 < ml)
+    let (mt2, _) = int.add_carry(0, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(qq[5], z[5])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    out[4] = s0
+    out[5] = s1
+    s2
+}
+
+pkg fn fused_square_six(
+    mut out: List[u64],
+    a: List[u64],
+    m: List[u64],
+    factor: u64,
+) -> u64 noalloc {
+    let mut q: Inline[u64, 6] = [0; 6]
+    let (low, high) = fused_square_six_0(mut q, a, m, factor)
+    let (low, high) = fused_square_six_1(mut out, mut q, a, m, factor, low, high)
+    fused_square_six_2(mut out, inline.as_list(q), a, m, low, high)
+}
+
+fn fused_product_six_0(
+    mut q: Inline[u64, 6],
+    a: List[u64],
+    b: List[u64],
+    m: List[u64],
+    factor: u64,
+) -> (u64, u64) noalloc {
+    let x = list.slice(a, 0, 6)
+    let y = list.slice(b, 0, 6)
+    let z = list.slice(m, 0, 6)
+    let (s1, s0) = int.mul_wide(x[0], y[0])
+    let s2 = 0u64
+    let q0 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more_of(s0, s1, s2, q0, z[0])
+    q[0] = q0
+    let (s0, s1, s2) = more_of(s1, s2, 0, x[0], y[1])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], y[0])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[0], z[1])
+    let q1 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more_of(s0, s1, s2, q1, z[0])
+    q[1] = q1
+    let (s0, s1, s2) = more_of(s1, s2, 0, x[0], y[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], y[1])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[2], y[0])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[0], z[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[1], z[1])
+    let q2 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more_of(s0, s1, s2, q2, z[0])
+    q[2] = q2
+    let (s0, s1, s2) = more_of(s1, s2, 0, x[0], y[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], y[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[2], y[1])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[3], y[0])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[0], z[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[1], z[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[2], z[1])
+    let q3 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more_of(s0, s1, s2, q3, z[0])
+    q[3] = q3
+    let (s0, s1, s2) = more_of(s1, s2, 0, x[0], y[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], y[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[2], y[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[3], y[1])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[4], y[0])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[0], z[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[1], z[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[2], z[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[3], z[1])
+    let q4 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more_of(s0, s1, s2, q4, z[0])
+    q[4] = q4
+    (s1, s2)
+}
+
+fn fused_product_six_1(
+    mut out: List[u64],
+    mut q: Inline[u64, 6],
+    a: List[u64],
+    b: List[u64],
+    m: List[u64],
+    factor: u64,
+    low: u64,
+    high: u64,
+) -> (u64, u64) noalloc {
+    let x = list.slice(a, 0, 6)
+    let y = list.slice(b, 0, 6)
+    let z = list.slice(m, 0, 6)
+    let (s0, s1, s2) = more_of(low, high, 0, x[0], y[5])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], y[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[2], y[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[3], y[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[4], y[1])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[5], y[0])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[0], z[5])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[1], z[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[2], z[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[3], z[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[4], z[1])
+    let q5 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more_of(s0, s1, s2, q5, z[0])
+    q[5] = q5
+    let (s0, s1, s2) = more_of(s1, s2, 0, x[1], y[5])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[2], y[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[3], y[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[4], y[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[5], y[1])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[1], z[5])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[2], z[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[3], z[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[4], z[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[5], z[1])
+    out[0] = s0
+    let (s0, s1, s2) = more_of(s1, s2, 0, x[2], y[5])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[3], y[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[4], y[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[5], y[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[2], z[5])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[3], z[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[4], z[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[5], z[2])
+    out[1] = s0
+    (s1, s2)
+}
+
+fn fused_product_six_2(
+    mut out: List[u64],
+    q: List[u64],
+    a: List[u64],
+    b: List[u64],
+    m: List[u64],
+    low: u64,
+    high: u64,
+) -> u64 noalloc {
+    let x = list.slice(a, 0, 6)
+    let y = list.slice(b, 0, 6)
+    let z = list.slice(m, 0, 6)
+    let qq = list.slice(q, 0, 6)
+    let (s0, s1, s2) = more_of(low, high, 0, x[3], y[5])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[4], y[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[5], y[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[3], z[5])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[4], z[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[5], z[3])
+    out[2] = s0
+    let (s0, s1, s2) = more_of(s1, s2, 0, x[4], y[5])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[5], y[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[4], z[5])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[5], z[4])
+    out[3] = s0
+    let (s0, s1, s2) = more_of(s1, s2, 0, x[5], y[5])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[5], z[5])
+    out[4] = s0
+    out[5] = s1
+    s2
+}
+
+pkg fn fused_product_six(
+    mut out: List[u64],
+    a: List[u64],
+    b: List[u64],
+    m: List[u64],
+    factor: u64,
+) -> u64 noalloc {
+    let mut q: Inline[u64, 6] = [0; 6]
+    let (low, high) = fused_product_six_0(mut q, a, b, m, factor)
+    let (low, high) = fused_product_six_1(mut out, mut q, a, b, m, factor, low, high)
+    fused_product_six_2(mut out, inline.as_list(q), a, b, m, low, high)
+}
+
+pkg fn settle_seven(mut a: List[u64], m: List[u64], over: u64) noalloc {
+    if over == 0 {
+        return
+    }
+    let z = list.slice(m, 0, 7)
+    let v = list.slice(a, 0, 7)
+    let a0 = v[0]
+    let m0 = z[0]
+    let a1 = v[1]
+    let m1 = z[1]
+    let a2 = v[2]
+    let m2 = z[2]
+    let a3 = v[3]
+    let m3 = z[3]
+    let a4 = v[4]
+    let m4 = z[4]
+    let a5 = v[5]
+    let m5 = z[5]
+    let a6 = v[6]
+    let m6 = z[6]
+    let (d0, c) = int.sub_borrow(a0, m0, false)
+    let (d1, c) = int.sub_borrow(a1, m1, c)
+    let (d2, c) = int.sub_borrow(a2, m2, c)
+    let (d3, c) = int.sub_borrow(a3, m3, c)
+    let (d4, c) = int.sub_borrow(a4, m4, c)
+    let (d5, c) = int.sub_borrow(a5, m5, c)
+    let (d6, _) = int.sub_borrow(a6, m6, c)
+    a[6] = d6
+    a[5] = d5
+    a[4] = d4
+    a[3] = d3
+    a[2] = d2
+    a[1] = d1
+    a[0] = d0
+}
+
+fn fused_square_seven_0(
+    mut q: Inline[u64, 7],
+    a: List[u64],
+    m: List[u64],
+    factor: u64,
+) -> (u64, u64) noalloc {
+    let x = list.slice(a, 0, 7)
+    let z = list.slice(m, 0, 7)
+    let (s1, s0) = int.mul_wide(x[0], x[0])
+    let s2 = 0u64
+    let q0 = int.wrapping_mul(s0, factor)
+    let (mh, ml) = int.mul_wide(q0, z[0])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s1 = mt1
+    let s2 = mt2
+    q[0] = q0
+    let (p1, p0) = int.mul_wide(x[0], x[1])
+    let p2 = 0u64
+    let (tt0, tc) = int.add_carry(p0, s1, false)
+    let (tt1, tc) = int.add_carry(p1, s2, tc)
+    let (tt2, _) = int.add_carry(p2, 0, tc)
+    let (s0, tc) = int.add_carry(tt0, p0, false)
+    let (s1, tc) = int.add_carry(tt1, p1, tc)
+    let (s2, _) = int.add_carry(tt2, p2, tc)
+    let (mh, ml) = int.mul_wide(q[0], z[1])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let q1 = int.wrapping_mul(s0, factor)
+    let (mh, ml) = int.mul_wide(q1, z[0])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s1 = mt1
+    let s2 = mt2
+    q[1] = q1
+    let (p1, p0) = int.mul_wide(x[0], x[2])
+    let p2 = 0u64
+    let (tt0, tc) = int.add_carry(p0, s1, false)
+    let (tt1, tc) = int.add_carry(p1, s2, tc)
+    let (tt2, _) = int.add_carry(p2, 0, tc)
+    let (s0, tc) = int.add_carry(tt0, p0, false)
+    let (s1, tc) = int.add_carry(tt1, p1, tc)
+    let (s2, _) = int.add_carry(tt2, p2, tc)
+    let (mh, ml) = int.mul_wide(x[1], x[1])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[0], z[2])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[1], z[1])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let q2 = int.wrapping_mul(s0, factor)
+    let (mh, ml) = int.mul_wide(q2, z[0])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s1 = mt1
+    let s2 = mt2
+    q[2] = q2
+    let (p1, p0) = int.mul_wide(x[0], x[3])
+    let p2 = 0u64
+    let (mh, ml) = int.mul_wide(x[1], x[2])
+    let mt0 = int.wrapping_add(p0, ml)
+    let (mt1, mc) = int.add_carry(mh, p1, mt0 < ml)
+    let (mt2, _) = int.add_carry(p2, 0, mc)
+    let p0 = mt0
+    let p1 = mt1
+    let p2 = mt2
+    let (tt0, tc) = int.add_carry(p0, s1, false)
+    let (tt1, tc) = int.add_carry(p1, s2, tc)
+    let (tt2, _) = int.add_carry(p2, 0, tc)
+    let (s0, tc) = int.add_carry(tt0, p0, false)
+    let (s1, tc) = int.add_carry(tt1, p1, tc)
+    let (s2, _) = int.add_carry(tt2, p2, tc)
+    let (mh, ml) = int.mul_wide(q[0], z[3])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[1], z[2])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[2], z[1])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let q3 = int.wrapping_mul(s0, factor)
+    let (mh, ml) = int.mul_wide(q3, z[0])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s1 = mt1
+    let s2 = mt2
+    q[3] = q3
+    let (p1, p0) = int.mul_wide(x[0], x[4])
+    let p2 = 0u64
+    let (mh, ml) = int.mul_wide(x[1], x[3])
+    let mt0 = int.wrapping_add(p0, ml)
+    let (mt1, mc) = int.add_carry(mh, p1, mt0 < ml)
+    let (mt2, _) = int.add_carry(p2, 0, mc)
+    let p0 = mt0
+    let p1 = mt1
+    let p2 = mt2
+    let (tt0, tc) = int.add_carry(p0, s1, false)
+    let (tt1, tc) = int.add_carry(p1, s2, tc)
+    let (tt2, _) = int.add_carry(p2, 0, tc)
+    let (s0, tc) = int.add_carry(tt0, p0, false)
+    let (s1, tc) = int.add_carry(tt1, p1, tc)
+    let (s2, _) = int.add_carry(tt2, p2, tc)
+    let (mh, ml) = int.mul_wide(x[2], x[2])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[0], z[4])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[1], z[3])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[2], z[2])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[3], z[1])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let q4 = int.wrapping_mul(s0, factor)
+    let (mh, ml) = int.mul_wide(q4, z[0])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s1 = mt1
+    let s2 = mt2
+    q[4] = q4
+    (s1, s2)
+}
+
+fn fused_square_seven_1(
+    mut out: List[u64],
+    mut q: Inline[u64, 7],
+    a: List[u64],
+    m: List[u64],
+    factor: u64,
+    low: u64,
+    high: u64,
+) -> (u64, u64) noalloc {
+    let x = list.slice(a, 0, 7)
+    let z = list.slice(m, 0, 7)
+    let (p1, p0) = int.mul_wide(x[0], x[5])
+    let p2 = 0u64
+    let (mh, ml) = int.mul_wide(x[1], x[4])
+    let mt0 = int.wrapping_add(p0, ml)
+    let (mt1, mc) = int.add_carry(mh, p1, mt0 < ml)
+    let (mt2, _) = int.add_carry(p2, 0, mc)
+    let p0 = mt0
+    let p1 = mt1
+    let p2 = mt2
+    let (mh, ml) = int.mul_wide(x[2], x[3])
+    let mt0 = int.wrapping_add(p0, ml)
+    let (mt1, mc) = int.add_carry(mh, p1, mt0 < ml)
+    let (mt2, _) = int.add_carry(p2, 0, mc)
+    let p0 = mt0
+    let p1 = mt1
+    let p2 = mt2
+    let (tt0, tc) = int.add_carry(p0, low, false)
+    let (tt1, tc) = int.add_carry(p1, high, tc)
+    let (tt2, _) = int.add_carry(p2, 0, tc)
+    let (s0, tc) = int.add_carry(tt0, p0, false)
+    let (s1, tc) = int.add_carry(tt1, p1, tc)
+    let (s2, _) = int.add_carry(tt2, p2, tc)
+    let (mh, ml) = int.mul_wide(q[0], z[5])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[1], z[4])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[2], z[3])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[3], z[2])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[4], z[1])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let q5 = int.wrapping_mul(s0, factor)
+    let (mh, ml) = int.mul_wide(q5, z[0])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s1 = mt1
+    let s2 = mt2
+    q[5] = q5
+    let (p1, p0) = int.mul_wide(x[0], x[6])
+    let p2 = 0u64
+    let (mh, ml) = int.mul_wide(x[1], x[5])
+    let mt0 = int.wrapping_add(p0, ml)
+    let (mt1, mc) = int.add_carry(mh, p1, mt0 < ml)
+    let (mt2, _) = int.add_carry(p2, 0, mc)
+    let p0 = mt0
+    let p1 = mt1
+    let p2 = mt2
+    let (mh, ml) = int.mul_wide(x[2], x[4])
+    let mt0 = int.wrapping_add(p0, ml)
+    let (mt1, mc) = int.add_carry(mh, p1, mt0 < ml)
+    let (mt2, _) = int.add_carry(p2, 0, mc)
+    let p0 = mt0
+    let p1 = mt1
+    let p2 = mt2
+    let (tt0, tc) = int.add_carry(p0, s1, false)
+    let (tt1, tc) = int.add_carry(p1, s2, tc)
+    let (tt2, _) = int.add_carry(p2, 0, tc)
+    let (s0, tc) = int.add_carry(tt0, p0, false)
+    let (s1, tc) = int.add_carry(tt1, p1, tc)
+    let (s2, _) = int.add_carry(tt2, p2, tc)
+    let (mh, ml) = int.mul_wide(x[3], x[3])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[0], z[6])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[1], z[5])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[2], z[4])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[3], z[3])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[4], z[2])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[5], z[1])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let q6 = int.wrapping_mul(s0, factor)
+    let (mh, ml) = int.mul_wide(q6, z[0])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s1 = mt1
+    let s2 = mt2
+    q[6] = q6
+    let (p1, p0) = int.mul_wide(x[1], x[6])
+    let p2 = 0u64
+    let (mh, ml) = int.mul_wide(x[2], x[5])
+    let mt0 = int.wrapping_add(p0, ml)
+    let (mt1, mc) = int.add_carry(mh, p1, mt0 < ml)
+    let (mt2, _) = int.add_carry(p2, 0, mc)
+    let p0 = mt0
+    let p1 = mt1
+    let p2 = mt2
+    let (mh, ml) = int.mul_wide(x[3], x[4])
+    let mt0 = int.wrapping_add(p0, ml)
+    let (mt1, mc) = int.add_carry(mh, p1, mt0 < ml)
+    let (mt2, _) = int.add_carry(p2, 0, mc)
+    let p0 = mt0
+    let p1 = mt1
+    let p2 = mt2
+    let (tt0, tc) = int.add_carry(p0, s1, false)
+    let (tt1, tc) = int.add_carry(p1, s2, tc)
+    let (tt2, _) = int.add_carry(p2, 0, tc)
+    let (s0, tc) = int.add_carry(tt0, p0, false)
+    let (s1, tc) = int.add_carry(tt1, p1, tc)
+    let (s2, _) = int.add_carry(tt2, p2, tc)
+    let (mh, ml) = int.mul_wide(q[1], z[6])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[2], z[5])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[3], z[4])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[4], z[3])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[5], z[2])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(q[6], z[1])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    out[0] = s0
+    (s1, s2)
+}
+
+fn fused_square_seven_2(
+    mut out: List[u64],
+    q: List[u64],
+    a: List[u64],
+    m: List[u64],
+    low: u64,
+    high: u64,
+) -> u64 noalloc {
+    let x = list.slice(a, 0, 7)
+    let z = list.slice(m, 0, 7)
+    let qq = list.slice(q, 0, 7)
+    let (p1, p0) = int.mul_wide(x[2], x[6])
+    let p2 = 0u64
+    let (mh, ml) = int.mul_wide(x[3], x[5])
+    let mt0 = int.wrapping_add(p0, ml)
+    let (mt1, mc) = int.add_carry(mh, p1, mt0 < ml)
+    let (mt2, _) = int.add_carry(p2, 0, mc)
+    let p0 = mt0
+    let p1 = mt1
+    let p2 = mt2
+    let (tt0, tc) = int.add_carry(p0, low, false)
+    let (tt1, tc) = int.add_carry(p1, high, tc)
+    let (tt2, _) = int.add_carry(p2, 0, tc)
+    let (s0, tc) = int.add_carry(tt0, p0, false)
+    let (s1, tc) = int.add_carry(tt1, p1, tc)
+    let (s2, _) = int.add_carry(tt2, p2, tc)
+    let (mh, ml) = int.mul_wide(x[4], x[4])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(qq[2], z[6])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(qq[3], z[5])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(qq[4], z[4])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(qq[5], z[3])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(qq[6], z[2])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    out[1] = s0
+    let (p1, p0) = int.mul_wide(x[3], x[6])
+    let p2 = 0u64
+    let (mh, ml) = int.mul_wide(x[4], x[5])
+    let mt0 = int.wrapping_add(p0, ml)
+    let (mt1, mc) = int.add_carry(mh, p1, mt0 < ml)
+    let (mt2, _) = int.add_carry(p2, 0, mc)
+    let p0 = mt0
+    let p1 = mt1
+    let p2 = mt2
+    let (tt0, tc) = int.add_carry(p0, s1, false)
+    let (tt1, tc) = int.add_carry(p1, s2, tc)
+    let (tt2, _) = int.add_carry(p2, 0, tc)
+    let (s0, tc) = int.add_carry(tt0, p0, false)
+    let (s1, tc) = int.add_carry(tt1, p1, tc)
+    let (s2, _) = int.add_carry(tt2, p2, tc)
+    let (mh, ml) = int.mul_wide(qq[3], z[6])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(qq[4], z[5])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(qq[5], z[4])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(qq[6], z[3])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    out[2] = s0
+    let (p1, p0) = int.mul_wide(x[4], x[6])
+    let p2 = 0u64
+    let (tt0, tc) = int.add_carry(p0, s1, false)
+    let (tt1, tc) = int.add_carry(p1, s2, tc)
+    let (tt2, _) = int.add_carry(p2, 0, tc)
+    let (s0, tc) = int.add_carry(tt0, p0, false)
+    let (s1, tc) = int.add_carry(tt1, p1, tc)
+    let (s2, _) = int.add_carry(tt2, p2, tc)
+    let (mh, ml) = int.mul_wide(x[5], x[5])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(qq[4], z[6])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(qq[5], z[5])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(qq[6], z[4])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    out[3] = s0
+    let (p1, p0) = int.mul_wide(x[5], x[6])
+    let p2 = 0u64
+    let (tt0, tc) = int.add_carry(p0, s1, false)
+    let (tt1, tc) = int.add_carry(p1, s2, tc)
+    let (tt2, _) = int.add_carry(p2, 0, tc)
+    let (s0, tc) = int.add_carry(tt0, p0, false)
+    let (s1, tc) = int.add_carry(tt1, p1, tc)
+    let (s2, _) = int.add_carry(tt2, p2, tc)
+    let (mh, ml) = int.mul_wide(qq[5], z[6])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(qq[6], z[5])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    out[4] = s0
+    let (mh, ml) = int.mul_wide(x[6], x[6])
+    let mt0 = int.wrapping_add(s1, ml)
+    let (mt1, mc) = int.add_carry(mh, s2, mt0 < ml)
+    let (mt2, _) = int.add_carry(0, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    let (mh, ml) = int.mul_wide(qq[6], z[6])
+    let mt0 = int.wrapping_add(s0, ml)
+    let (mt1, mc) = int.add_carry(mh, s1, mt0 < ml)
+    let (mt2, _) = int.add_carry(s2, 0, mc)
+    let s0 = mt0
+    let s1 = mt1
+    let s2 = mt2
+    out[5] = s0
+    out[6] = s1
+    s2
+}
+
+pkg fn fused_square_seven(
+    mut out: List[u64],
+    a: List[u64],
+    m: List[u64],
+    factor: u64,
+) -> u64 noalloc {
+    let mut q: Inline[u64, 7] = [0; 7]
+    let (low, high) = fused_square_seven_0(mut q, a, m, factor)
+    let (low, high) = fused_square_seven_1(mut out, mut q, a, m, factor, low, high)
+    fused_square_seven_2(mut out, inline.as_list(q), a, m, low, high)
+}
+
+fn fused_product_seven_0(
+    mut q: Inline[u64, 7],
+    a: List[u64],
+    b: List[u64],
+    m: List[u64],
+    factor: u64,
+) -> (u64, u64) noalloc {
+    let x = list.slice(a, 0, 7)
+    let y = list.slice(b, 0, 7)
+    let z = list.slice(m, 0, 7)
+    let (s1, s0) = int.mul_wide(x[0], y[0])
+    let s2 = 0u64
+    let q0 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more_of(s0, s1, s2, q0, z[0])
+    q[0] = q0
+    let (s0, s1, s2) = more_of(s1, s2, 0, x[0], y[1])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], y[0])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[0], z[1])
+    let q1 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more_of(s0, s1, s2, q1, z[0])
+    q[1] = q1
+    let (s0, s1, s2) = more_of(s1, s2, 0, x[0], y[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], y[1])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[2], y[0])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[0], z[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[1], z[1])
+    let q2 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more_of(s0, s1, s2, q2, z[0])
+    q[2] = q2
+    let (s0, s1, s2) = more_of(s1, s2, 0, x[0], y[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], y[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[2], y[1])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[3], y[0])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[0], z[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[1], z[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[2], z[1])
+    let q3 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more_of(s0, s1, s2, q3, z[0])
+    q[3] = q3
+    let (s0, s1, s2) = more_of(s1, s2, 0, x[0], y[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], y[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[2], y[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[3], y[1])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[4], y[0])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[0], z[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[1], z[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[2], z[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[3], z[1])
+    let q4 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more_of(s0, s1, s2, q4, z[0])
+    q[4] = q4
+    (s1, s2)
+}
+
+fn fused_product_seven_1(
+    mut q: Inline[u64, 7],
+    a: List[u64],
+    b: List[u64],
+    m: List[u64],
+    factor: u64,
+    low: u64,
+    high: u64,
+) -> (u64, u64) noalloc {
+    let x = list.slice(a, 0, 7)
+    let y = list.slice(b, 0, 7)
+    let z = list.slice(m, 0, 7)
+    let (s0, s1, s2) = more_of(low, high, 0, x[0], y[5])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], y[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[2], y[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[3], y[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[4], y[1])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[5], y[0])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[0], z[5])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[1], z[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[2], z[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[3], z[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[4], z[1])
+    let q5 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more_of(s0, s1, s2, q5, z[0])
+    q[5] = q5
+    let (s0, s1, s2) = more_of(s1, s2, 0, x[0], y[6])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], y[5])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[2], y[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[3], y[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[4], y[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[5], y[1])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[6], y[0])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[0], z[6])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[1], z[5])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[2], z[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[3], z[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[4], z[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q[5], z[1])
+    let q6 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more_of(s0, s1, s2, q6, z[0])
+    q[6] = q6
+    (s1, s2)
+}
+
+fn fused_product_seven_2(
+    mut out: List[u64],
+    q: List[u64],
+    a: List[u64],
+    b: List[u64],
+    m: List[u64],
+    low: u64,
+    high: u64,
+) -> (u64, u64) noalloc {
+    let x = list.slice(a, 0, 7)
+    let y = list.slice(b, 0, 7)
+    let z = list.slice(m, 0, 7)
+    let qq = list.slice(q, 0, 7)
+    let (s0, s1, s2) = more_of(low, high, 0, x[1], y[6])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[2], y[5])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[3], y[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[4], y[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[5], y[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[6], y[1])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[1], z[6])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[2], z[5])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[3], z[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[4], z[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[5], z[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[6], z[1])
+    out[0] = s0
+    let (s0, s1, s2) = more_of(s1, s2, 0, x[2], y[6])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[3], y[5])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[4], y[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[5], y[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[6], y[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[2], z[6])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[3], z[5])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[4], z[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[5], z[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[6], z[2])
+    out[1] = s0
+    let (s0, s1, s2) = more_of(s1, s2, 0, x[3], y[6])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[4], y[5])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[5], y[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[6], y[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[3], z[6])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[4], z[5])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[5], z[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[6], z[3])
+    out[2] = s0
+    (s1, s2)
+}
+
+fn fused_product_seven_3(
+    mut out: List[u64],
+    q: List[u64],
+    a: List[u64],
+    b: List[u64],
+    m: List[u64],
+    low: u64,
+    high: u64,
+) -> u64 noalloc {
+    let x = list.slice(a, 0, 7)
+    let y = list.slice(b, 0, 7)
+    let z = list.slice(m, 0, 7)
+    let qq = list.slice(q, 0, 7)
+    let (s0, s1, s2) = more_of(low, high, 0, x[4], y[6])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[5], y[5])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[6], y[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[4], z[6])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[5], z[5])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[6], z[4])
+    out[3] = s0
+    let (s0, s1, s2) = more_of(s1, s2, 0, x[5], y[6])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[6], y[5])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[5], z[6])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[6], z[5])
+    out[4] = s0
+    let (s0, s1, s2) = more_of(s1, s2, 0, x[6], y[6])
+    let (s0, s1, s2) = more_of(s0, s1, s2, qq[6], z[6])
+    out[5] = s0
+    out[6] = s1
+    s2
+}
+
+pkg fn fused_product_seven(
+    mut out: List[u64],
+    a: List[u64],
+    b: List[u64],
+    m: List[u64],
+    factor: u64,
+) -> u64 noalloc {
+    let mut q: Inline[u64, 7] = [0; 7]
+    let (low, high) = fused_product_seven_0(mut q, a, b, m, factor)
+    let (low, high) = fused_product_seven_1(mut q, a, b, m, factor, low, high)
+    let (low, high) = fused_product_seven_2(mut out, inline.as_list(q), a, b, m, low, high)
+    fused_product_seven_3(mut out, inline.as_list(q), a, b, m, low, high)
+}
+
+pkg fn fused_square_four(
+    mut out: List[u64],
+    a: List[u64],
+    m: List[u64],
+    factor: u64,
+) -> u64 noalloc {
+    let x = list.slice(a, 0, 4)
+    let z = list.slice(m, 0, 4)
+    let x0 = x[0]
+    let x1 = x[1]
+    let x2 = x[2]
+    let x3 = x[3]
+    // col 0: x0*x0 + q0*z0
+    let (s1, s0) = int.mul_wide(x0, x0)
+    let q0 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more_of(s0, s1, 0, q0, z[0])
+    // col 1: 2*x0*x1 + q0*z1 + q1*z0
+    let (p1, p0) = int.mul_wide(x0, x1)
+    let (t0, c) = int.add_carry(s1, p0, false)
+    let (t1, c) = int.add_carry(s2, p1, c)
+    let (t2, _) = int.add_carry(0, 0, c)
+    let (s0, c) = int.add_carry(t0, p0, false)
+    let (s1, c) = int.add_carry(t1, p1, c)
+    let (s2, _) = int.add_carry(t2, 0, c)
+    let (s0, s1, s2) = more_of(s0, s1, s2, q0, z[1])
+    let q1 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more_of(s0, s1, s2, q1, z[0])
+    // col 2: 2*x0*x2 + x1*x1 + q0*z2 + q1*z1 + q2*z0
+    let (p1, p0) = int.mul_wide(x0, x2)
+    let (t0, c) = int.add_carry(s1, p0, false)
+    let (t1, c) = int.add_carry(s2, p1, c)
+    let (t2, _) = int.add_carry(0, 0, c)
+    let (s0, c) = int.add_carry(t0, p0, false)
+    let (s1, c) = int.add_carry(t1, p1, c)
+    let (s2, _) = int.add_carry(t2, 0, c)
+    let (s0, s1, s2) = more_of(s0, s1, s2, x1, x1)
+    let (s0, s1, s2) = more_of(s0, s1, s2, q0, z[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q1, z[1])
+    let q2 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more_of(s0, s1, s2, q2, z[0])
+    // col 3: 2*(x0*x3 + x1*x2) + q0*z3 + q1*z2 + q2*z1 + q3*z0
+    let (p1, p0) = int.mul_wide(x0, x3)
+    let (p0, p1, p2) = more_of(p0, p1, 0, x1, x2)
+    let (t0, c) = int.add_carry(s1, p0, false)
+    let (t1, c) = int.add_carry(s2, p1, c)
+    let (t2, _) = int.add_carry(p2, 0, c)
+    let (s0, c) = int.add_carry(t0, p0, false)
+    let (s1, c) = int.add_carry(t1, p1, c)
+    let (s2, _) = int.add_carry(t2, p2, c)
+    let (s0, s1, s2) = more_of(s0, s1, s2, q0, z[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q1, z[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q2, z[1])
+    let q3 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more_of(s0, s1, s2, q3, z[0])
+    // col 4: 2*x1*x3 + x2*x2 + q1*z3 + q2*z2 + q3*z1
+    let (p1, p0) = int.mul_wide(x1, x3)
+    let (t0, c) = int.add_carry(s1, p0, false)
+    let (t1, c) = int.add_carry(s2, p1, c)
+    let (t2, _) = int.add_carry(0, 0, c)
+    let (s0, c) = int.add_carry(t0, p0, false)
+    let (s1, c) = int.add_carry(t1, p1, c)
+    let (s2, _) = int.add_carry(t2, 0, c)
+    let (s0, s1, s2) = more_of(s0, s1, s2, x2, x2)
+    let (s0, s1, s2) = more_of(s0, s1, s2, q1, z[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q2, z[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q3, z[1])
+    out[0] = s0
+    // col 5: 2*x2*x3 + q2*z3 + q3*z2
+    let (p1, p0) = int.mul_wide(x2, x3)
+    let (t0, c) = int.add_carry(s1, p0, false)
+    let (t1, c) = int.add_carry(s2, p1, c)
+    let (t2, _) = int.add_carry(0, 0, c)
+    let (s0, c) = int.add_carry(t0, p0, false)
+    let (s1, c) = int.add_carry(t1, p1, c)
+    let (s2, _) = int.add_carry(t2, 0, c)
+    let (s0, s1, s2) = more_of(s0, s1, s2, q2, z[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, q3, z[2])
+    out[1] = s0
+    // col 6: x3*x3 + q3*z3
+    let (s0, s1, s2) = more_of(s1, s2, 0, x3, x3)
+    let (s0, s1, s2) = more_of(s0, s1, s2, q3, z[3])
+    out[2] = s0
+    out[3] = s1
+    s2
+}

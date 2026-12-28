@@ -44,6 +44,7 @@ jobs:
         hirsel.ai/bigint@1/edge_laws/products_against_schoolbook
         hirsel.ai/bigint@1/edge_laws/round_trip_all_radices
         hirsel.ai/bigint@1/edge_laws/window_powers_against_binary
+        hirsel.ai/bigint@1/edge_laws/montgomery_edge_carries
 
   consumer:
     name: packed consumer

@@ -6,16 +6,16 @@
 const MASK: u64 = 4294967295
 
 // Both factors at or above this many words multiply by Karatsuba.
-const KARATSUBA: u64 = 46
+const KARATSUBA: u64 = 56
 
 // Below this many words a square is an ordinary product. From KARATSUBA_SQUARE
 // words up it is a Karatsuba one.
-const SQUARE: u64 = 5
+const SQUARE: u64 = 6
 
-const KARATSUBA_SQUARE: u64 = 92
+const KARATSUBA_SQUARE: u64 = 104
 
 // Factors of nearly equal length multiply by Toom-3 from here.
-const TOOM: u64 = 220
+const TOOM: u64 = 280
 
 const TOOM_SQUARE: u64 = 280
 
@@ -485,8 +485,83 @@ fn past_eight(
     s1
 }
 
-// The words of out + b * x from the ninth, given the sum left for it and a
-// carry into the word eight past b's first. 
+// Adds count = len(b) - 7 columns of b * by[0..8] into out[at .. at + count].
+fn row_of_eight_slice(
+    mut out: List[u64],
+    at: u64,
+    b: List[u64],
+    by: List[u64],
+    from: u64,
+    over: u64,
+) -> (u64, u64) noalloc {
+    let n = list.len(b)
+    let x = list.slice(by, 0, 8)
+    let mut low = from
+    let mut high = over
+    let mut i = 0u64
+    let mut k = at
+    while i + 8 <= n {
+        let y = list.slice(b, i, i + 8)
+        let (s0, s1) = start(low, high, out[k])
+        let (s0, s1, s2) = more(s0, s1, 0, x[0], y[7])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[1], y[6])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[2], y[5])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[3], y[4])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[4], y[3])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[5], y[2])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[6], y[1])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[7], y[0])
+        out[k] = s0
+        low = s1
+        high = s2
+        i = int.wrapping_add(i, 1)
+        k = int.wrapping_add(k, 1)
+    }
+    (low, high)
+}
+
+fn row_of_sixteen_loop(
+    mut out: List[u64],
+    at: u64,
+    b: List[u64],
+    by: List[u64],
+    from: u64,
+    over: u64,
+) -> (u64, u64) noalloc {
+    let n = list.len(b)
+    let x = list.slice(by, 0, 16)
+    let mut low = from
+    let mut high = over
+    let mut j = 1u64
+    let mut k = at
+    while j + 16 <= n {
+        let y = list.slice(b, j, j + 16)
+        let (s0, s1) = start(low, high, out[k])
+        let (s0, s1, s2) = more(s0, s1, 0, x[0], y[15])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[1], y[14])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[2], y[13])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[3], y[12])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[4], y[11])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[5], y[10])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[6], y[9])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[7], y[8])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[8], y[7])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[9], y[6])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[10], y[5])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[11], y[4])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[12], y[3])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[13], y[2])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[14], y[1])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[15], y[0])
+        out[k] = s0
+        low = s1
+        high = s2
+        j = int.wrapping_add(j, 1)
+        k = int.wrapping_add(k, 1)
+    }
+    (low, high)
+}
+
 fn rest_of_eight(
     mut out: List[u64],
     at: u64,
@@ -1372,6 +1447,11 @@ fn mul_rows(mut out: List[u64], at: u64, a: List[u64], b: List[u64]) noalloc {
 // zero.
 fn square_into(mut out: List[u64], at: u64, a: List[u64]) {
     let n = list.len(a)
+    if n == 16 {
+        fast16.square_16_at(mut out, at, a)
+        return
+    }
+
     if n < SQUARE {
         mul_rows(mut out, at, a, a)
         return
@@ -2496,33 +2576,31 @@ fn cancel_first(
 ) -> (u64, u64) noalloc {
     let t = list.slice(words, 0, 8)
     let y = list.slice(m, 0, 8)
-    let (s0, s1, s2) = with(0, 0, 0, t[0])
-    let x0 = int.wrapping_mul(s0, factor)
-    let (_, s1, s2) = more(s0, s1, s2, x0, y[0])
-    let (s0, s1, s2) = (s1, s2, 0u64)
-    let (s0, s1, s2) = with(s0, s1, s2, t[1])
-    let (s0, s1, s2) = more(s0, s1, s2, x0, y[1])
+    let t0 = t[0]
+    let x0 = int.wrapping_mul(t0, factor)
+    let (mh, ml) = int.mul_wide(x0, y[0])
+    let (_, c0) = int.add_carry(ml, t0, false)
+    let (s0, _) = int.add_carry(mh, 0, c0)
+    let (s0, s1) = start(s0, 0, t[1])
+    let (s0, s1, s2) = more_of(s0, s1, 0, x0, y[1])
     let x1 = int.wrapping_mul(s0, factor)
-    let (_, s1, s2) = more(s0, s1, s2, x1, y[0])
-    let (s0, s1, s2) = (s1, s2, 0u64)
-    let (s0, s1, s2) = with(s0, s1, s2, t[2])
-    let (s0, s1, s2) = more(s0, s1, s2, x0, y[2])
-    let (s0, s1, s2) = more(s0, s1, s2, x1, y[1])
+    let (_, s1, s2) = more_of(s0, s1, s2, x1, y[0])
+    let (s0, s1) = start(s1, s2, t[2])
+    let (s0, s1, s2) = more_of(s0, s1, 0, x0, y[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x1, y[1])
     let x2 = int.wrapping_mul(s0, factor)
-    let (_, s1, s2) = more(s0, s1, s2, x2, y[0])
-    let (s0, s1, s2) = (s1, s2, 0u64)
-    let (s0, s1, s2) = with(s0, s1, s2, t[3])
-    let (s0, s1, s2) = more(s0, s1, s2, x0, y[3])
-    let (s0, s1, s2) = more(s0, s1, s2, x1, y[2])
-    let (s0, s1, s2) = more(s0, s1, s2, x2, y[1])
+    let (_, s1, s2) = more_of(s0, s1, s2, x2, y[0])
+    let (s0, s1) = start(s1, s2, t[3])
+    let (s0, s1, s2) = more_of(s0, s1, 0, x0, y[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x1, y[2])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x2, y[1])
     let x3 = int.wrapping_mul(s0, factor)
-    let (_, s1, s2) = more(s0, s1, s2, x3, y[0])
-    let (s0, s1, s2) = (s1, s2, 0u64)
+    let (_, s1, s2) = more_of(s0, s1, s2, x3, y[0])
     x[0] = x0
     x[1] = x1
     x[2] = x2
     x[3] = x3
-    (s0, s1)
+    (s1, s2)
 }
 
 // The four words of the multiple that cancel the next four, and the sum left
@@ -2650,13 +2728,200 @@ fn montgomery_pow_word(base: List[u64], exp: List[u64], m: u64, factor: u64) -> 
 
 // Cancel n low words using -m[0]^-1. For a product below m^2, the
 // remaining high half is below 2m, so one subtraction suffices.
-fn montgomery_reduce(mut t: List[u64], m: List[u64], factor: u64) {
+fn reduce_sixteen_step(
+    mut t: List[u64],
+    i: u64,
+    m: List[u64],
+    factor: u64,
+    carry: u64,
+) -> u64 noalloc {
     let n = list.len(m)
-    if list.len(t) < 2 * n {
-        list.fill(mut t, 2 * n - list.len(t), 0)
-    }
+    let mut ql: Inline[u64, 8] = [0; 8]
+    let w0 = list.slice(t, i, i + 8)
+    let (c0, c1) = cancel_first(mut ql, w0, m, factor)
+    let (c0, c1) = cancel_next(mut ql, w0, m, factor, c0, c1)
+    let (
+        d0,
+        d1,
+    ) = row_of_eight_slice(mut t, i + 8, list.slice(m, 1, 16), inline.as_list(ql), c0, c1)
+    let mut qh: Inline[u64, 8] = [0; 8]
+    let w1 = list.slice(t, i + 8, i + 16)
+    let (e0, e1) = cancel_first(mut qh, w1, m, factor)
+    let (e0, e1) = cancel_next(mut qh, w1, m, factor, e0, e1)
+    let (s0, cf) = int.add_carry(d0, e0, false)
+    let (s1, _) = int.add_carry(d1, e1, cf)
+    let q: Inline[
+        u64,
+        16,
+    ] = [
+        ql[0],
+        ql[1],
+        ql[2],
+        ql[3],
+        ql[4],
+        ql[5],
+        ql[6],
+        ql[7],
+        qh[0],
+        qh[1],
+        qh[2],
+        qh[3],
+        qh[4],
+        qh[5],
+        qh[6],
+        qh[7],
+    ]
+    let (low, high) = row_of_sixteen_loop(mut t, i + 16, m, inline.as_list(q), s0, s1)
+    let (low, high, _) = with(low, high, 0, carry)
+    let top_m = list.slice(m, n - 8, n)
+    let c_mid = past_eight(mut t, i + n, top_m, inline.as_list(ql), low, high)
+    let (
+        f0,
+        f1,
+    ) = row_of_eight_slice(mut t, i + n, list.slice(m, n - 15, n), inline.as_list(qh), 0, 0)
+    let (f0, f1, _) = with(f0, f1, 0, c_mid)
+    past_eight(mut t, i + n + 8, top_m, inline.as_list(qh), f0, f1)
+}
+
+fn reduce_32_step(mut t: List[u64], i: u64, m: List[u64], factor: u64, carry: u64) -> u64 noalloc {
+    let n = list.len(m)
+    let mut q0: Inline[u64, 8] = [0; 8]
+    let w0 = list.slice(t, i, i + 8)
+    let (a0, a1) = cancel_first(mut q0, w0, m, factor)
+    let (a0, a1) = cancel_next(mut q0, w0, m, factor, a0, a1)
+    let (
+        d0,
+        d1,
+    ) = row_of_eight_slice(mut t, i + 8, list.slice(m, 1, 16), inline.as_list(q0), a0, a1)
+
+    let mut q1: Inline[u64, 8] = [0; 8]
+    let w1 = list.slice(t, i + 8, i + 16)
+    let (b0, b1) = cancel_first(mut q1, w1, m, factor)
+    let (b0, b1) = cancel_next(mut q1, w1, m, factor, b0, b1)
+    let (s0, cf) = int.add_carry(d0, b0, false)
+    let (s1, _) = int.add_carry(d1, b1, cf)
+    let q01: Inline[
+        u64,
+        16,
+    ] = [
+        q0[0],
+        q0[1],
+        q0[2],
+        q0[3],
+        q0[4],
+        q0[5],
+        q0[6],
+        q0[7],
+        q1[0],
+        q1[1],
+        q1[2],
+        q1[3],
+        q1[4],
+        q1[5],
+        q1[6],
+        q1[7],
+    ]
+    let (
+        p0,
+        p1,
+    ) = row_of_sixteen_loop(mut t, i + 16, list.slice(m, 0, 32), inline.as_list(q01), s0, s1)
+
+    let mut q2: Inline[u64, 8] = [0; 8]
+    let w2 = list.slice(t, i + 16, i + 24)
+    let (e0, e1) = cancel_first(mut q2, w2, m, factor)
+    let (e0, e1) = cancel_next(mut q2, w2, m, factor, e0, e1)
+    let (
+        d0,
+        d1,
+    ) = row_of_eight_slice(mut t, i + 24, list.slice(m, 1, 16), inline.as_list(q2), e0, e1)
+
+    let mut q3: Inline[u64, 8] = [0; 8]
+    let w3 = list.slice(t, i + 24, i + 32)
+    let (f0, f1) = cancel_first(mut q3, w3, m, factor)
+    let (f0, f1) = cancel_next(mut q3, w3, m, factor, f0, f1)
+    let (t0, cf1) = int.add_carry(p0, d0, false)
+    let (t1, _) = int.add_carry(p1, d1, cf1)
+    let (c0, cf2) = int.add_carry(t0, f0, false)
+    let (c1, _) = int.add_carry(t1, f1, cf2)
+
+    let q: Inline[
+        u64,
+        32,
+    ] = [
+        q0[0],
+        q0[1],
+        q0[2],
+        q0[3],
+        q0[4],
+        q0[5],
+        q0[6],
+        q0[7],
+        q1[0],
+        q1[1],
+        q1[2],
+        q1[3],
+        q1[4],
+        q1[5],
+        q1[6],
+        q1[7],
+        q2[0],
+        q2[1],
+        q2[2],
+        q2[3],
+        q2[4],
+        q2[5],
+        q2[6],
+        q2[7],
+        q3[0],
+        q3[1],
+        q3[2],
+        q3[3],
+        q3[4],
+        q3[5],
+        q3[6],
+        q3[7],
+    ]
+    let qv = inline.as_list(q)
+    let (low, high) = fast16.row_of_32_loop(mut t, i + 32, m, qv, c0, c1)
+    let (low, high, _) = with(low, high, 0, carry)
+    let top_m = list.slice(m, n - 8, n)
+    let c0_out = past_eight(mut t, i + n, top_m, inline.as_list(q0), low, high)
+    let (
+        r0,
+        r1,
+    ) = row_of_eight_slice(mut t, i + n, list.slice(m, n - 15, n), inline.as_list(q1), 0, 0)
+    let (r0, r1, _) = with(r0, r1, 0, c0_out)
+    let c1_out = past_eight(mut t, i + n + 8, top_m, inline.as_list(q1), r0, r1)
+    let (
+        u0,
+        u1,
+    ) = row_of_sixteen_loop(mut t, i + n, list.slice(m, n - 32, n), list.slice(qv, 16, 32), 0, 0)
+    let (u0, u1, _) = with(u0, u1, 0, c1_out)
+    let c2_out = past_eight(mut t, i + n + 16, top_m, inline.as_list(q2), u0, u1)
+    let (
+        z0,
+        z1,
+    ) = row_of_eight_slice(mut t, i + n + 16, list.slice(m, n - 15, n), inline.as_list(q3), 0, 0)
+    let (z0, z1, _) = with(z0, z1, 0, c2_out)
+    past_eight(mut t, i + n + 24, top_m, inline.as_list(q3), z0, z1)
+}
+
+fn montgomery_reduce_core(mut t: List[u64], m: List[u64], factor: u64) -> bool noalloc {
+    let n = list.len(m)
     let mut i = 0u64
     let mut carry = 0u64
+    if n >= 64 {
+        while i + 32 <= n {
+            carry = reduce_32_step(mut t, i, m, factor, carry)
+            i += 32
+        }
+    }
+    if n >= 24 {
+        while i + 16 <= n {
+            carry = reduce_sixteen_step(mut t, i, m, factor, carry)
+            i += 16
+        }
+    }
     while i + 8 <= n {
         let words = list.slice(t, i, i + 8)
         let mut x: Inline[u64, 8] = [0; 8]
@@ -2686,6 +2951,15 @@ fn montgomery_reduce(mut t: List[u64], m: List[u64], factor: u64) {
         extra = overflow
         i += 1
     }
+    extra
+}
+
+fn montgomery_reduce(mut t: List[u64], m: List[u64], factor: u64) {
+    let n = list.len(m)
+    if list.len(t) < 2 * n {
+        list.fill(mut t, 2 * n - list.len(t), 0)
+    }
+    let extra = montgomery_reduce_core(mut t, m, factor)
     if extra || cmp(list.slice(t, n, 2 * n), m) != Less {
         let mut owed = 0u64
         for j in 0u64 .. n {
@@ -2699,6 +2973,17 @@ fn montgomery_reduce(mut t: List[u64], m: List[u64], factor: u64) {
     }
     list.truncate(mut t, n)
     normalize(mut t)
+}
+
+fn montgomery_reduce_lazy(mut t: List[u64], m: List[u64], factor: u64) {
+    let n = list.len(m)
+    let extra = montgomery_reduce_core(mut t, m, factor)
+    if extra {
+        fast16.sub_hi_to_lo_4x(mut t, m, n)
+    } else {
+        list.copy_within(mut t, n, 0, n)
+    }
+    list.truncate(mut t, n)
 }
 
 // out = a * b / 2^256 modulo m, for four words each, or that and one m. Every
@@ -3090,6 +3375,42 @@ fn settle_eight(mut a: List[u64], m: List[u64], over: u64) noalloc {
     a[0] = d0
 }
 
+fn montgomery_product_567(
+    mut t: List[u64],
+    a: List[u64],
+    b: List[u64],
+    m: List[u64],
+    factor: u64,
+    squaring: bool,
+) {
+    let n = list.len(m)
+    if list.len(t) != n {
+        resize(mut t, n)
+    }
+    if n == 5 {
+        let over = if squaring {
+            fused.fused_square_five(mut t, a, m, factor)
+        } else {
+            fused.fused_product_five(mut t, a, b, m, factor)
+        }
+        fused.settle_five(mut t, m, over)
+    } else if n == 6 {
+        let over = if squaring {
+            fused.fused_square_six(mut t, a, m, factor)
+        } else {
+            fused.fused_product_six(mut t, a, b, m, factor)
+        }
+        fused.settle_six(mut t, m, over)
+    } else {
+        let over = if squaring {
+            fused.fused_square_seven(mut t, a, m, factor)
+        } else {
+            fused.fused_product_seven(mut t, a, b, m, factor)
+        }
+        fused.settle_seven(mut t, m, over)
+    }
+}
+
 fn montgomery_product(
     mut t: List[u64],
     a: List[u64],
@@ -3104,7 +3425,7 @@ fn montgomery_product(
             resize(mut t, 4)
         }
         let over = if squaring {
-            fused_product_four(mut t, a, a, m, factor)
+            fused.fused_square_four(mut t, a, m, factor)
         } else {
             fused_product_four(mut t, a, b, m, factor)
         }
@@ -3123,12 +3444,240 @@ fn montgomery_product(
         settle_eight(mut t, m, over)
         return
     }
+    if n >= 5 && n <= 7 {
+        montgomery_product_567(mut t, a, b, m, factor, squaring)
+        return
+    }
     if squaring {
         square_to(mut t, a)
     } else {
         mul_to(mut t, a, b)
     }
     montgomery_reduce(mut t, m, factor)
+}
+
+fn montgomery_pow_16(
+    mut odd_powers: List[List[u64]],
+    exp: List[u64],
+    m: List[u64],
+    factor: u64,
+    bits: u64,
+    win: u64,
+    max_idx: u64,
+) -> List[u64] {
+    if max_idx > 0 {
+        let mut sq: List[u64] = list.with_capacity(16)
+        resize(mut sq, 16)
+        fast16.mont_square_16(mut sq, odd_powers[0], m, factor)
+        for j in 1u64 .. max_idx + 1 {
+            let mut p: List[u64] = list.with_capacity(16)
+            resize(mut p, 16)
+            fast16.mont_mul_16(mut p, odd_powers[j - 1], sq, m, factor)
+            list.push(mut odd_powers, take p)
+        }
+    }
+    let mut work: List[u64] = list.with_capacity(16)
+    resize(mut work, 16)
+    let mut pos = bits
+    let top_low = if pos > win {
+        pos - win
+    } else {
+        0
+    }
+    let top_raw = bits_at(exp, top_low) & ((1u64 << (pos - top_low)) - 1)
+    let top_tz: u64 = int.widen(int.trailing_zeros(top_raw))
+    let mut acc = dup(odd_powers[(top_raw >> top_tz) >> 1])
+    pos = top_low + top_tz
+    while pos > 0 {
+        pos -= 1
+        if !bit(exp, pos) {
+            fast16.mont_square_16(mut work, acc, m, factor)
+            work = replace(mut acc, take work)
+            continue
+        }
+        let low = if pos + 1 > win {
+            pos + 1 - win
+        } else {
+            0
+        }
+        let width = pos + 1 - low
+        let raw = bits_at(exp, low) & ((1u64 << width) - 1)
+        let tz: u64 = int.widen(int.trailing_zeros(raw))
+        let odd_val = raw >> tz
+        let step_bits = width - tz
+        for _ in 0u64 .. step_bits {
+            fast16.mont_square_16(mut work, acc, m, factor)
+            work = replace(mut acc, take work)
+        }
+        fast16.mont_mul_16(mut work, acc, odd_powers[odd_val >> 1], m, factor)
+        work = replace(mut acc, take work)
+        pos = low + tz
+    }
+    montgomery_reduce(mut acc, m, factor)
+    acc
+}
+
+fn montgomery_pow_32(
+    mut odd_powers: List[List[u64]],
+    exp: List[u64],
+    m: List[u64],
+    factor: u64,
+    bits: u64,
+    win: u64,
+    max_idx: u64,
+) -> List[u64] {
+    if max_idx > 0 {
+        let mut sq: List[u64] = list.with_capacity(32)
+        resize(mut sq, 32)
+        fast16.mont_square_32(mut sq, odd_powers[0], m, factor)
+        for j in 1u64 .. max_idx + 1 {
+            let mut p: List[u64] = list.with_capacity(32)
+            resize(mut p, 32)
+            fast16.mont_mul_32(mut p, odd_powers[j - 1], sq, m, factor)
+            list.push(mut odd_powers, take p)
+        }
+    }
+    let mut work: List[u64] = list.with_capacity(32)
+    resize(mut work, 32)
+    let mut pos = bits
+    let top_low = if pos > win {
+        pos - win
+    } else {
+        0
+    }
+    let top_raw = bits_at(exp, top_low) & ((1u64 << (pos - top_low)) - 1)
+    let top_tz: u64 = int.widen(int.trailing_zeros(top_raw))
+    let mut acc = dup(odd_powers[(top_raw >> top_tz) >> 1])
+    pos = top_low + top_tz
+    while pos > 0 {
+        pos -= 1
+        if !bit(exp, pos) {
+            fast16.mont_square_32(mut work, acc, m, factor)
+            work = replace(mut acc, take work)
+            continue
+        }
+        let low = if pos + 1 > win {
+            pos + 1 - win
+        } else {
+            0
+        }
+        let width = pos + 1 - low
+        let raw = bits_at(exp, low) & ((1u64 << width) - 1)
+        let tz: u64 = int.widen(int.trailing_zeros(raw))
+        let odd_val = raw >> tz
+        let step_bits = width - tz
+        for _ in 0u64 .. step_bits {
+            fast16.mont_square_32(mut work, acc, m, factor)
+            work = replace(mut acc, take work)
+        }
+        fast16.mont_mul_32(mut work, acc, odd_powers[odd_val >> 1], m, factor)
+        work = replace(mut acc, take work)
+        pos = low + tz
+    }
+    montgomery_reduce(mut acc, m, factor)
+    acc
+}
+
+fn montgomery_product_lazy_big(
+    mut t: List[u64],
+    a: List[u64],
+    b: List[u64],
+    m: List[u64],
+    factor: u64,
+    squaring: bool,
+) {
+    let n = list.len(m)
+    list.clear(mut t)
+    list.fill(mut t, 2 * n, 0)
+    if squaring {
+        square_into(mut t, 0, a)
+    } else {
+        mul_into(mut t, 0, a, b)
+    }
+    montgomery_reduce_lazy(mut t, m, factor)
+}
+
+fn montgomery_pow_big_lazy(
+    mut odd_powers: List[List[u64]],
+    exp: List[u64],
+    m: List[u64],
+    factor: u64,
+    bits: u64,
+    win: u64,
+    max_idx: u64,
+) -> List[u64] {
+    let n = list.len(m)
+    let mut base0 = dup(odd_powers[0])
+    if list.len(base0) < n {
+        list.fill(mut base0, n - list.len(base0), 0)
+    }
+    odd_powers[0] = take base0
+    if max_idx > 0 {
+        let mut sq: List[u64] = list.with_capacity(2 * n)
+        montgomery_product_lazy_big(mut sq, odd_powers[0], odd_powers[0], m, factor, true)
+        for j in 1u64 .. max_idx + 1 {
+            let mut p: List[u64] = list.with_capacity(2 * n)
+            montgomery_product_lazy_big(mut p, odd_powers[j - 1], sq, m, factor, false)
+            list.push(mut odd_powers, take p)
+        }
+    }
+    let mut work: List[u64] = list.with_capacity(2 * n)
+    let mut pos = bits
+    let top_low = if pos > win {
+        pos - win
+    } else {
+        0
+    }
+    let top_raw = bits_at(exp, top_low) & ((1u64 << (pos - top_low)) - 1)
+    let top_tz: u64 = int.widen(int.trailing_zeros(top_raw))
+    let mut acc = dup(odd_powers[(top_raw >> top_tz) >> 1])
+    pos = top_low + top_tz
+    while pos > 0 {
+        pos -= 1
+        if !bit(exp, pos) {
+            montgomery_product_lazy_big(mut work, acc, acc, m, factor, true)
+            work = replace(mut acc, take work)
+            continue
+        }
+        let low = if pos + 1 > win {
+            pos + 1 - win
+        } else {
+            0
+        }
+        let width = pos + 1 - low
+        let raw = bits_at(exp, low) & ((1u64 << width) - 1)
+        let tz: u64 = int.widen(int.trailing_zeros(raw))
+        let odd_val = raw >> tz
+        let step_bits = width - tz
+        for _ in 0u64 .. step_bits {
+            montgomery_product_lazy_big(mut work, acc, acc, m, factor, true)
+            work = replace(mut acc, take work)
+        }
+        montgomery_product_lazy_big(mut work, acc, odd_powers[odd_val >> 1], m, factor, false)
+        work = replace(mut acc, take work)
+        pos = low + tz
+    }
+    montgomery_reduce(mut acc, m, factor)
+    acc
+}
+
+fn montgomery_pow_wide(
+    mut odd_powers: List[List[u64]],
+    exp: List[u64],
+    m: List[u64],
+    factor: u64,
+    bits: u64,
+    win: u64,
+    max_idx: u64,
+) -> List[u64] {
+    let n = list.len(m)
+    if n == 16 {
+        return montgomery_pow_16(mut odd_powers, exp, m, factor, bits, win, max_idx)
+    }
+    if n == 32 {
+        return montgomery_pow_32(mut odd_powers, exp, m, factor, bits, win, max_idx)
+    }
+    montgomery_pow_big_lazy(mut odd_powers, exp, m, factor, bits, win, max_idx)
 }
 
 pkg fn montgomery_pow(base: List[u64], exp: List[u64], m: List[u64]) -> List[u64] {
@@ -3144,7 +3693,7 @@ pkg fn montgomery_pow(base: List[u64], exp: List[u64], m: List[u64]) -> List[u64
         7u64
     } else if bits >= 672 {
         6u64
-    } else if bits >= 336 {
+    } else if bits >= 320 {
         5u64
     } else {
         4u64
@@ -3172,6 +3721,10 @@ pkg fn montgomery_pow(base: List[u64], exp: List[u64], m: List[u64]) -> List[u64
         max_idx = order.max(max_idx, odd_val >> 1)
         scan = low + tz
     }
+    if n == 16 || n >= 24 {
+        return montgomery_pow_wide(mut odd_powers, exp, m, factor, bits, win, max_idx)
+    }
+
     if max_idx > 0 {
         let mut sq: List[u64] = list.with_capacity(2 * n)
         montgomery_product(mut sq, odd_powers[0], odd_powers[0], m, factor, true)

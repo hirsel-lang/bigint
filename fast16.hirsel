@@ -1,0 +1,1438 @@
+// Fixed-width 16-word and 32-word Montgomery and squaring kernels, plus
+// wide strip multiplication and carry-free settle helpers.
+
+fn more(s0: u64, s1: u64, s2: u64, x: u64, y: u64) -> (u64, u64, u64) noalloc {
+    let (high, low) = int.mul_wide(x, y)
+    let t0 = int.wrapping_add(s0, low)
+    let (t1, c) = int.add_carry(s1, high, t0 < low)
+    let (t2, _) = int.add_carry(s2, 0, c)
+    (t0, t1, t2)
+}
+
+fn more_of(s0: u64, s1: u64, s2: u64, x: u64, y: u64) -> (u64, u64, u64) noalloc {
+    let (high, low) = int.mul_wide(x, y)
+    let t0 = int.wrapping_add(s0, low)
+    let (t1, c) = int.add_carry(high, s1, t0 < low)
+    let (t2, _) = int.add_carry(s2, 0, c)
+    (t0, t1, t2)
+}
+
+fn start_of(low: u64, high: u64, word: u64) -> (u64, u64) noalloc {
+    let (s0, c) = int.add_carry(low, word, false)
+    let (s1, _) = int.add_carry(high, 0, c)
+    (s0, s1)
+}
+
+pkg fn row_of_32_loop(
+    mut out: List[u64],
+    at: u64,
+    b: List[u64],
+    by: List[u64],
+    from: u64,
+    over: u64,
+) -> (u64, u64) noalloc {
+    let n = list.len(b)
+    let x = list.slice(by, 0, 32)
+    let mut low = from
+    let mut high = over
+    let mut j = 1u64
+    let mut k = at
+    while j + 32 <= n {
+        let y = list.slice(b, j, j + 32)
+        let (s0, s1) = start_of(low, high, out[k])
+        let (s0, s1, s2) = more(s0, s1, 0, x[0], y[31])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[1], y[30])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[2], y[29])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[3], y[28])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[4], y[27])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[5], y[26])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[6], y[25])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[7], y[24])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[8], y[23])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[9], y[22])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[10], y[21])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[11], y[20])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[12], y[19])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[13], y[18])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[14], y[17])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[15], y[16])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[16], y[15])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[17], y[14])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[18], y[13])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[19], y[12])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[20], y[11])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[21], y[10])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[22], y[9])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[23], y[8])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[24], y[7])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[25], y[6])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[26], y[5])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[27], y[4])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[28], y[3])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[29], y[2])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[30], y[1])
+        let (s0, s1, s2) = more_of(s0, s1, s2, x[31], y[0])
+        out[k] = s0
+        low = s1
+        high = s2
+        j = int.wrapping_add(j, 1)
+        k = int.wrapping_add(k, 1)
+    }
+    (low, high)
+}
+
+fn sq16_off_0(mut tmp: Inline[u64, 32], a: List[u64]) -> (u64, u64) noalloc {
+    let x = list.slice(a, 0, 16)
+    let (s1, s0) = int.mul_wide(x[0], x[1])
+    tmp[1] = s0
+    let s0 = s1
+    let s1 = 0u64
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[0], x[2])
+    tmp[2] = s0
+    let s0 = s1
+    let s1 = s2
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[0], x[3])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], x[2])
+    tmp[3] = s0
+    let s0 = s1
+    let s1 = s2
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[0], x[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], x[3])
+    tmp[4] = s0
+    let s0 = s1
+    let s1 = s2
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[0], x[5])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], x[4])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[2], x[3])
+    tmp[5] = s0
+    let s0 = s1
+    let s1 = s2
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[0], x[6])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], x[5])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[2], x[4])
+    tmp[6] = s0
+    let s0 = s1
+    let s1 = s2
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[0], x[7])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], x[6])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[2], x[5])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[3], x[4])
+    tmp[7] = s0
+    let s0 = s1
+    let s1 = s2
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[0], x[8])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], x[7])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[2], x[6])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[3], x[5])
+    tmp[8] = s0
+    let s0 = s1
+    let s1 = s2
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[0], x[9])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], x[8])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[2], x[7])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[3], x[6])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[4], x[5])
+    tmp[9] = s0
+    let s0 = s1
+    let s1 = s2
+    (s0, s1)
+}
+
+fn sq16_off_1(mut tmp: Inline[u64, 32], a: List[u64], low: u64, high: u64) -> (u64, u64) noalloc {
+    let x = list.slice(a, 0, 16)
+    let s0 = low
+    let s1 = high
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[0], x[10])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], x[9])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[2], x[8])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[3], x[7])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[4], x[6])
+    tmp[10] = s0
+    let s0 = s1
+    let s1 = s2
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[0], x[11])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], x[10])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[2], x[9])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[3], x[8])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[4], x[7])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[5], x[6])
+    tmp[11] = s0
+    let s0 = s1
+    let s1 = s2
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[0], x[12])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], x[11])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[2], x[10])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[3], x[9])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[4], x[8])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[5], x[7])
+    tmp[12] = s0
+    let s0 = s1
+    let s1 = s2
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[0], x[13])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], x[12])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[2], x[11])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[3], x[10])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[4], x[9])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[5], x[8])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[6], x[7])
+    tmp[13] = s0
+    let s0 = s1
+    let s1 = s2
+    (s0, s1)
+}
+
+fn sq16_off_2(mut tmp: Inline[u64, 32], a: List[u64], low: u64, high: u64) -> (u64, u64) noalloc {
+    let x = list.slice(a, 0, 16)
+    let s0 = low
+    let s1 = high
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[0], x[14])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], x[13])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[2], x[12])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[3], x[11])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[4], x[10])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[5], x[9])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[6], x[8])
+    tmp[14] = s0
+    let s0 = s1
+    let s1 = s2
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[0], x[15])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[1], x[14])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[2], x[13])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[3], x[12])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[4], x[11])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[5], x[10])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[6], x[9])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[7], x[8])
+    tmp[15] = s0
+    let s0 = s1
+    let s1 = s2
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[1], x[15])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[2], x[14])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[3], x[13])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[4], x[12])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[5], x[11])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[6], x[10])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[7], x[9])
+    tmp[16] = s0
+    let s0 = s1
+    let s1 = s2
+    (s0, s1)
+}
+
+fn sq16_off_3(mut tmp: Inline[u64, 32], a: List[u64], low: u64, high: u64) -> (u64, u64) noalloc {
+    let x = list.slice(a, 0, 16)
+    let s0 = low
+    let s1 = high
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[2], x[15])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[3], x[14])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[4], x[13])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[5], x[12])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[6], x[11])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[7], x[10])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[8], x[9])
+    tmp[17] = s0
+    let s0 = s1
+    let s1 = s2
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[3], x[15])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[4], x[14])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[5], x[13])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[6], x[12])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[7], x[11])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[8], x[10])
+    tmp[18] = s0
+    let s0 = s1
+    let s1 = s2
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[4], x[15])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[5], x[14])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[6], x[13])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[7], x[12])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[8], x[11])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[9], x[10])
+    tmp[19] = s0
+    let s0 = s1
+    let s1 = s2
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[5], x[15])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[6], x[14])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[7], x[13])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[8], x[12])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[9], x[11])
+    tmp[20] = s0
+    let s0 = s1
+    let s1 = s2
+    (s0, s1)
+}
+
+fn sq16_off_4(mut tmp: Inline[u64, 32], a: List[u64], low: u64, high: u64) noalloc {
+    let x = list.slice(a, 0, 16)
+    let s0 = low
+    let s1 = high
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[6], x[15])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[7], x[14])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[8], x[13])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[9], x[12])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[10], x[11])
+    tmp[21] = s0
+    let s0 = s1
+    let s1 = s2
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[7], x[15])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[8], x[14])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[9], x[13])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[10], x[12])
+    tmp[22] = s0
+    let s0 = s1
+    let s1 = s2
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[8], x[15])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[9], x[14])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[10], x[13])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[11], x[12])
+    tmp[23] = s0
+    let s0 = s1
+    let s1 = s2
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[9], x[15])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[10], x[14])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[11], x[13])
+    tmp[24] = s0
+    let s0 = s1
+    let s1 = s2
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[10], x[15])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[11], x[14])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[12], x[13])
+    tmp[25] = s0
+    let s0 = s1
+    let s1 = s2
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[11], x[15])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[12], x[14])
+    tmp[26] = s0
+    let s0 = s1
+    let s1 = s2
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[12], x[15])
+    let (s0, s1, s2) = more_of(s0, s1, s2, x[13], x[14])
+    tmp[27] = s0
+    let s0 = s1
+    let s1 = s2
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[13], x[15])
+    tmp[28] = s0
+    let s0 = s1
+    let s1 = s2
+    let (s0, s1, s2) = more_of(s0, s1, 0, x[14], x[15])
+    tmp[29] = s0
+    let s0 = s1
+    let s1 = s2
+    tmp[30] = s0
+}
+
+pkg fn square_16_at(mut out: List[u64], at: u64, a: List[u64]) noalloc {
+    sq16_to_list(mut out, at, a)
+}
+
+// Compact 2-word diag_double_in_place (822 bytes)
+fn lazy_settle_16(mut out: List[u64], res: List[u64], m: List[u64], over: u64) noalloc {
+    let r = list.slice(res, 0, 16)
+    let z = list.slice(m, 0, 16)
+    if over != 0 {
+        let mut owed = 0u64
+        let mut j = 0u64
+        while j < 16 {
+            let rv = list.slice(r, j, j + 4)
+            let mv = list.slice(z, j, j + 4)
+            let (r0, r1, r2, r3) = (rv[0], rv[1], rv[2], rv[3])
+            let (m0, m1, m2, m3) = (mv[0], mv[1], mv[2], mv[3])
+            let (w0, b) = int.sub_borrow(r0, m0, owed != 0)
+            let (w1, b) = int.sub_borrow(r1, m1, b)
+            let (w2, b) = int.sub_borrow(r2, m2, b)
+            let (w3, b) = int.sub_borrow(r3, m3, b)
+            let (nx, _) = int.add_carry(0, 0, b)
+            owed = nx
+            out[int.wrapping_add(j, 3)] = w3
+            out[int.wrapping_add(j, 2)] = w2
+            out[int.wrapping_add(j, 1)] = w1
+            out[j] = w0
+            j = int.wrapping_add(j, 4)
+        }
+    } else {
+        let mut j = 0u64
+        while j < 16 {
+            let rv = list.slice(r, j, j + 4)
+            out[int.wrapping_add(j, 3)] = rv[3]
+            out[int.wrapping_add(j, 2)] = rv[2]
+            out[int.wrapping_add(j, 1)] = rv[1]
+            out[j] = rv[0]
+            j = int.wrapping_add(j, 4)
+        }
+    }
+}
+
+// Unrolled 16-word Montgomery reduction into a fixed-size Inline buffer.
+fn mont_reduce_16_core(
+    mut w: Inline[u64, 16],
+    hi: List[u64],
+    m: List[u64],
+    factor: u64,
+) -> u64 noalloc {
+    let z = list.slice(m, 0, 16)
+    let h = list.slice(hi, 0, 16)
+    let mut extra = 0u64
+    let mut i = 0u64
+    while i < 16 {
+        let w0 = w[0]
+        let q = int.wrapping_mul(w0, factor)
+        let (p0_hi, p0_lo) = int.mul_wide(q, z[0])
+        let (_, c0) = int.add_carry(p0_lo, w0, false)
+        let (mut c, _) = int.add_carry(p0_hi, 0, c0)
+        let (mh, ml) = int.mul_wide(q, z[1])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[1], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[0] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(q, z[2])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[2], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[1] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(q, z[3])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[3], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[2] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(q, z[4])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[4], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[3] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(q, z[5])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[5], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[4] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(q, z[6])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[6], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[5] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(q, z[7])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[7], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[6] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(q, z[8])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[8], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[7] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(q, z[9])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[9], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[8] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(q, z[10])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[10], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[9] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(q, z[11])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[11], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[10] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(q, z[12])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[12], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[11] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(q, z[13])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[13], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[12] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(q, z[14])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[14], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[13] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(q, z[15])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[15], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[14] = mr0
+        c = mr1
+        let (h0, hc0) = int.add_carry(c, extra, false)
+        let (e0, _) = int.add_carry(0, 0, hc0)
+        let (h1, hc1) = int.add_carry(h0, h[i], false)
+        let (e1, _) = int.add_carry(e0, 0, hc1)
+        w[15] = h1
+        extra = e1
+        i = int.wrapping_add(i, 1)
+    }
+    extra
+}
+
+// Unrolled 16-word schoolbook multiplication into split Inline halves.
+fn mul_16_core(
+    mut lo: Inline[u64, 16],
+    mut w: Inline[u64, 16],
+    a: List[u64],
+    b: List[u64],
+) noalloc {
+    let x = list.slice(a, 0, 16)
+    let y = list.slice(b, 0, 16)
+    let mut i = 0u64
+    while i < 16 {
+        let ai = x[i]
+        let (p0_hi, p0_lo) = int.mul_wide(ai, y[0])
+        let (r0, c0) = int.add_carry(p0_lo, w[0], false)
+        let (mut c, _) = int.add_carry(p0_hi, 0, c0)
+        lo[i] = r0
+        let (mh, ml) = int.mul_wide(ai, y[1])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[1], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[0] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(ai, y[2])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[2], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[1] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(ai, y[3])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[3], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[2] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(ai, y[4])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[4], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[3] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(ai, y[5])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[5], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[4] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(ai, y[6])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[6], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[5] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(ai, y[7])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[7], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[6] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(ai, y[8])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[8], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[7] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(ai, y[9])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[9], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[8] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(ai, y[10])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[10], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[9] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(ai, y[11])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[11], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[10] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(ai, y[12])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[12], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[11] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(ai, y[13])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[13], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[12] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(ai, y[14])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[14], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[13] = mr0
+        c = mr1
+        let (mh, ml) = int.mul_wide(ai, y[15])
+        let (mp0, mc0) = int.add_carry(ml, c, false)
+        let (mp1, _) = int.add_carry(mh, 0, mc0)
+        let (mr0, mc1) = int.add_carry(mp0, w[15], false)
+        let (mr1, _) = int.add_carry(mp1, 0, mc1)
+        w[14] = mr0
+        c = mr1
+        w[15] = c
+        i = int.wrapping_add(i, 1)
+    }
+}
+
+// 16-word Montgomery product with lazy single-subtraction settlement.
+pkg fn mont_mul_16(
+    mut out: List[u64],
+    a: List[u64],
+    b: List[u64],
+    m: List[u64],
+    factor: u64,
+) noalloc {
+    let mut lo: Inline[u64, 16] = [0; 16]
+    let mut hi: Inline[u64, 16] = [0; 16]
+    mul_16_core(mut lo, mut hi, a, b)
+    let extra = mont_reduce_16_core(mut lo, inline.as_list(hi), m, factor)
+    lazy_settle_16(mut out, inline.as_list(lo), m, extra)
+}
+
+pkg fn sub_hi_to_lo_4x(mut t: List[u64], m: List[u64], n: u64) noalloc {
+    let mut owed = 0u64
+    let mut j = 0u64
+    while j + 4 <= n {
+        let p = int.wrapping_add(n, j)
+        let h3 = t[int.wrapping_add(p, 3)]
+        let h2 = t[int.wrapping_add(p, 2)]
+        let h1 = t[int.wrapping_add(p, 1)]
+        let h0 = t[p]
+        let mv = list.slice(m, j, j + 4)
+        let (m0, m1, m2, m3) = (mv[0], mv[1], mv[2], mv[3])
+        let (w0, b) = int.sub_borrow(h0, m0, owed != 0)
+        let (w1, b) = int.sub_borrow(h1, m1, b)
+        let (w2, b) = int.sub_borrow(h2, m2, b)
+        let (w3, b) = int.sub_borrow(h3, m3, b)
+        let (nx, _) = int.add_carry(0, 0, b)
+        owed = nx
+        t[int.wrapping_add(j, 3)] = w3
+        t[int.wrapping_add(j, 2)] = w2
+        t[int.wrapping_add(j, 1)] = w1
+        t[j] = w0
+        j = int.wrapping_add(j, 4)
+    }
+    while j < n {
+        let (w, b) = int.sub_borrow(t[int.wrapping_add(n, j)], m[j], owed != 0)
+        let (nx, _) = int.add_carry(0, 0, b)
+        owed = nx
+        t[j] = w
+        j = int.wrapping_add(j, 1)
+    }
+}
+
+// 16-word squaring directly into a slice at offset `at`.
+
+fn sq16_to_list(mut out: List[u64], at: u64, a: List[u64]) noalloc {
+    let mut tmp: Inline[u64, 32] = [0; 32]
+    let (l, h) = sq16_off_0(mut tmp, a)
+    let (l, h) = sq16_off_1(mut tmp, a, l, h)
+    let (l, h) = sq16_off_2(mut tmp, a, l, h)
+    let (l, h) = sq16_off_3(mut tmp, a, l, h)
+    sq16_off_4(mut tmp, a, l, h)
+    let tv = inline.as_list(tmp)
+    let av = list.slice(a, 0, 16)
+    let mut carry = 0u64
+    let mut sh = 0u64
+    let mut i = 0u64
+    while i < 16 {
+        let ai = list.slice(av, i, i + 2)
+        let (x0, x1) = (ai[0], ai[1])
+        let p = i << 1
+        let t = list.slice(tv, p, p + 4)
+        let (t0, t1, t2, t3) = (t[0], t[1], t[2], t[3])
+        let (d1, d0) = int.mul_wide(x0, x0)
+        let (d3, d2) = int.mul_wide(x1, x1)
+        let u0 = int.wrapping_shl(t0, 1) | sh
+        let u1 = int.wrapping_shl(t1, 1) | (t0 >> 63)
+        let u2 = int.wrapping_shl(t2, 1) | (t1 >> 63)
+        let u3 = int.wrapping_shl(t3, 1) | (t2 >> 63)
+        sh = t3 >> 63
+        let (r0, c) = int.add_carry(u0, d0, carry != 0)
+        let (r1, c) = int.add_carry(u1, d1, c)
+        let (r2, c) = int.add_carry(u2, d2, c)
+        let (r3, c) = int.add_carry(u3, d3, c)
+        carry = int.add_carry(0, 0, c).0
+        let k = int.wrapping_add(at, p)
+        out[int.wrapping_add(k, 3)] = r3
+        out[int.wrapping_add(k, 2)] = r2
+        out[int.wrapping_add(k, 1)] = r1
+        out[k] = r0
+        i = int.wrapping_add(i, 2)
+    }
+}
+
+fn lazy_settle_32(mut out: List[u64], res: List[u64], m: List[u64], over: u64) noalloc {
+    let r = list.slice(res, 0, 32)
+    let z = list.slice(m, 0, 32)
+    if over != 0 {
+        let mut owed = 0u64
+        let mut j = 0u64
+        while j < 32 {
+            let rv = list.slice(r, j, j + 4)
+            let mv = list.slice(z, j, j + 4)
+            let (r0, r1, r2, r3) = (rv[0], rv[1], rv[2], rv[3])
+            let (m0, m1, m2, m3) = (mv[0], mv[1], mv[2], mv[3])
+            let (w0, b) = int.sub_borrow(r0, m0, owed != 0)
+            let (w1, b) = int.sub_borrow(r1, m1, b)
+            let (w2, b) = int.sub_borrow(r2, m2, b)
+            let (w3, b) = int.sub_borrow(r3, m3, b)
+            owed = int.add_carry(0, 0, b).0
+            out[int.wrapping_add(j, 3)] = w3
+            out[int.wrapping_add(j, 2)] = w2
+            out[int.wrapping_add(j, 1)] = w1
+            out[j] = w0
+            j = int.wrapping_add(j, 4)
+        }
+    } else {
+        let mut j = 0u64
+        while j < 32 {
+            let rv = list.slice(r, j, j + 4)
+            out[int.wrapping_add(j, 3)] = rv[3]
+            out[int.wrapping_add(j, 2)] = rv[2]
+            out[int.wrapping_add(j, 1)] = rv[1]
+            out[j] = rv[0]
+            j = int.wrapping_add(j, 4)
+        }
+    }
+}
+
+fn sq32_off_4row(mut tmp: Inline[u64, 64], a: List[u64]) noalloc {
+    let x = list.slice(a, 0, 32)
+    let mut i = 0u64
+    while i <= 24 {
+        let x0 = x[i]
+        let x1 = x[int.wrapping_add(i, 1)]
+        let x2 = x[int.wrapping_add(i, 2)]
+        let x3 = x[int.wrapping_add(i, 3)]
+        let c0 = i << 1
+        // col 2*i + 1: x0*x1
+        let (s0, s1, s2) = more(tmp[int.wrapping_add(c0, 1)], 0, 0, x0, x1)
+        tmp[int.wrapping_add(c0, 1)] = s0
+        let (s0, s1, s2) = (s1, s2, 0u64)
+        // col 2*i + 2: x0*x2
+        let (s0, ac0) = int.add_carry(s0, tmp[int.wrapping_add(c0, 2)], false)
+        let (s1, ac1) = int.add_carry(s1, 0, ac0)
+        let (s2, _) = int.add_carry(s2, 0, ac1)
+        let (s0, s1, s2) = more(s0, s1, s2, x0, x2)
+        tmp[int.wrapping_add(c0, 2)] = s0
+        let (s0, s1, s2) = (s1, s2, 0u64)
+        // col 2*i + 3: x0*x3 + x1*x2
+        let (s0, ac0) = int.add_carry(s0, tmp[int.wrapping_add(c0, 3)], false)
+        let (s1, ac1) = int.add_carry(s1, 0, ac0)
+        let (s2, _) = int.add_carry(s2, 0, ac1)
+        let (s0, s1, s2) = more(s0, s1, s2, x0, x3)
+        let (s0, s1, s2) = more(s0, s1, s2, x1, x2)
+        tmp[int.wrapping_add(c0, 3)] = s0
+        let (s0, s1, s2) = (s1, s2, 0u64)
+        // col 2*i + 4: x1*x3 + x0*x[i+4]
+        let x4 = x[int.wrapping_add(i, 4)]
+        let (s0, ac0) = int.add_carry(s0, tmp[int.wrapping_add(c0, 4)], false)
+        let (s1, ac1) = int.add_carry(s1, 0, ac0)
+        let (s2, _) = int.add_carry(s2, 0, ac1)
+        let (s0, s1, s2) = more(s0, s1, s2, x1, x3)
+        let (s0, s1, s2) = more(s0, s1, s2, x0, x4)
+        tmp[int.wrapping_add(c0, 4)] = s0
+        let (s0, s1, s2) = (s1, s2, 0u64)
+        // col 2*i + 5: x2*x3 + x0*x[i+5] + x1*x[i+4]
+        let x5 = x[int.wrapping_add(i, 5)]
+        let (s0, ac0) = int.add_carry(s0, tmp[int.wrapping_add(c0, 5)], false)
+        let (s1, ac1) = int.add_carry(s1, 0, ac0)
+        let (s2, _) = int.add_carry(s2, 0, ac1)
+        let (s0, s1, s2) = more(s0, s1, s2, x2, x3)
+        let (s0, s1, s2) = more(s0, s1, s2, x0, x5)
+        let (s0, s1, s2) = more(s0, s1, s2, x1, x4)
+        tmp[int.wrapping_add(c0, 5)] = s0
+        let (s0, s1, s2) = (s1, s2, 0u64)
+        // col 2*i + 6: x0*x[i+6] + x1*x[i+5] + x2*x[i+4]
+        let x6 = x[int.wrapping_add(i, 6)]
+        let (s0, ac0) = int.add_carry(s0, tmp[int.wrapping_add(c0, 6)], false)
+        let (s1, ac1) = int.add_carry(s1, 0, ac0)
+        let (s2, _) = int.add_carry(s2, 0, ac1)
+        let (s0, s1, s2) = more(s0, s1, s2, x0, x6)
+        let (s0, s1, s2) = more(s0, s1, s2, x1, x5)
+        let (s0, s1, s2) = more(s0, s1, s2, x2, x4)
+        tmp[int.wrapping_add(c0, 6)] = s0
+        let mut s0 = s1
+        let mut s1 = s2
+        let mut s2 = 0u64
+        // Main 4-mul loop: p = i+4 .. N-4, col = i + p + 3 (2*i+7 .. i+N-1)
+        let mut p = int.wrapping_add(i, 4)
+        while p <= 28 {
+            let col = int.wrapping_add(int.wrapping_add(i, p), 3)
+            let (ns0, ac0) = int.add_carry(s0, tmp[col], false)
+            let (ns1, ac1) = int.add_carry(s1, 0, ac0)
+            let (ns2, _) = int.add_carry(s2, 0, ac1)
+            let (ns0, ns1, ns2) = more(ns0, ns1, ns2, x0, x[int.wrapping_add(p, 3)])
+            let (ns0, ns1, ns2) = more(ns0, ns1, ns2, x1, x[int.wrapping_add(p, 2)])
+            let (ns0, ns1, ns2) = more(ns0, ns1, ns2, x2, x[int.wrapping_add(p, 1)])
+            let (ns0, ns1, ns2) = more(ns0, ns1, ns2, x3, x[p])
+            tmp[col] = ns0
+            s0 = ns1
+            s1 = ns2
+            s2 = 0
+            p = int.wrapping_add(p, 1)
+        }
+        // Ramp-down 3 cols + carry: tmp[i+N .. i+N+3] were 0
+        let (s0, s1, s2) = more(s0, s1, s2, x1, x[31])
+        let (s0, s1, s2) = more(s0, s1, s2, x2, x[30])
+        let (s0, s1, s2) = more(s0, s1, s2, x3, x[29])
+        tmp[int.wrapping_add(i, 32)] = s0
+        let (s0, s1, s2) = (s1, s2, 0u64)
+        let (s0, s1, s2) = more(s0, s1, s2, x2, x[31])
+        let (s0, s1, s2) = more(s0, s1, s2, x3, x[30])
+        tmp[int.wrapping_add(i, 33)] = s0
+        let (s0, s1, s2) = (s1, s2, 0u64)
+        let (s0, s1, s2) = more(s0, s1, s2, x3, x[31])
+        tmp[int.wrapping_add(i, 34)] = s0
+        tmp[int.wrapping_add(i, 35)] = s1
+        i = int.wrapping_add(i, 4)
+    }
+    // Final 4x4 triangle at i = 28 (cols 57 .. 62)
+    let x0 = x[28]
+    let x1 = x[29]
+    let x2 = x[30]
+    let x3 = x[31]
+    let (s0, s1, s2) = more(tmp[57], 0, 0, x0, x1)
+    tmp[57] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let (s0, ac0) = int.add_carry(s0, tmp[58], false)
+    let (s1, ac1) = int.add_carry(s1, 0, ac0)
+    let (s2, _) = int.add_carry(s2, 0, ac1)
+    let (s0, s1, s2) = more(s0, s1, s2, x0, x2)
+    tmp[58] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let (s0, ac0) = int.add_carry(s0, tmp[59], false)
+    let (s1, ac1) = int.add_carry(s1, 0, ac0)
+    let (s2, _) = int.add_carry(s2, 0, ac1)
+    let (s0, s1, s2) = more(s0, s1, s2, x0, x3)
+    let (s0, s1, s2) = more(s0, s1, s2, x1, x2)
+    tmp[59] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let (s0, s1, s2) = more(s0, s1, s2, x1, x3)
+    tmp[60] = s0
+    let (s0, s1, s2) = (s1, s2, 0u64)
+    let (s0, s1, s2) = more(s0, s1, s2, x2, x3)
+    tmp[61] = s0
+    tmp[62] = s1
+}
+
+// 4-row 32-word multiplication into split Inline halves.
+fn mul_32_4row(
+    mut lo: Inline[u64, 32],
+    mut w: Inline[u64, 32],
+    a: List[u64],
+    b: List[u64],
+) noalloc {
+    let x = list.slice(a, 0, 32)
+    let y = list.slice(b, 0, 32)
+    let y0 = y[0]
+    let y1 = y[1]
+    let y2 = y[2]
+    let y3 = y[3]
+    let mut i = 0u64
+    while i < 32 {
+        let x0 = x[i]
+        let x1 = x[int.wrapping_add(i, 1)]
+        let x2 = x[int.wrapping_add(i, 2)]
+        let x3 = x[int.wrapping_add(i, 3)]
+        // Ramp-up 4 words into lo[i..i+3]
+        let (s0, s1, s2) = more(w[0], 0, 0, x0, y0)
+        lo[i] = s0
+        let (s0, s1, s2) = (s1, s2, 0u64)
+        let (s0, ac0) = int.add_carry(s0, w[1], false)
+        let (s1, ac1) = int.add_carry(s1, 0, ac0)
+        let (s2, _) = int.add_carry(s2, 0, ac1)
+        let (s0, s1, s2) = more(s0, s1, s2, x0, y1)
+        let (s0, s1, s2) = more(s0, s1, s2, x1, y0)
+        lo[int.wrapping_add(i, 1)] = s0
+        let (s0, s1, s2) = (s1, s2, 0u64)
+        let (s0, ac0) = int.add_carry(s0, w[2], false)
+        let (s1, ac1) = int.add_carry(s1, 0, ac0)
+        let (s2, _) = int.add_carry(s2, 0, ac1)
+        let (s0, s1, s2) = more(s0, s1, s2, x0, y2)
+        let (s0, s1, s2) = more(s0, s1, s2, x1, y1)
+        let (s0, s1, s2) = more(s0, s1, s2, x2, y0)
+        lo[int.wrapping_add(i, 2)] = s0
+        let (s0, s1, s2) = (s1, s2, 0u64)
+        let (s0, ac0) = int.add_carry(s0, w[3], false)
+        let (s1, ac1) = int.add_carry(s1, 0, ac0)
+        let (s2, _) = int.add_carry(s2, 0, ac1)
+        let (s0, s1, s2) = more(s0, s1, s2, x0, y3)
+        let (s0, s1, s2) = more(s0, s1, s2, x1, y2)
+        let (s0, s1, s2) = more(s0, s1, s2, x2, y1)
+        let (s0, s1, s2) = more(s0, s1, s2, x3, y0)
+        lo[int.wrapping_add(i, 3)] = s0
+        let mut s0 = s1
+        let mut s1 = s2
+        let mut s2 = 0u64
+        // Main 4-row loop: k = 0 .. N-5
+        let mut k = 0u64
+        while k < 28 {
+            let (ns0, ac0) = int.add_carry(s0, w[int.wrapping_add(k, 4)], false)
+            let (ns1, ac1) = int.add_carry(s1, 0, ac0)
+            let (ns2, _) = int.add_carry(s2, 0, ac1)
+            let (ns0, ns1, ns2) = more(ns0, ns1, ns2, x0, y[int.wrapping_add(k, 4)])
+            let (ns0, ns1, ns2) = more(ns0, ns1, ns2, x1, y[int.wrapping_add(k, 3)])
+            let (ns0, ns1, ns2) = more(ns0, ns1, ns2, x2, y[int.wrapping_add(k, 2)])
+            let (ns0, ns1, ns2) = more(ns0, ns1, ns2, x3, y[int.wrapping_add(k, 1)])
+            w[k] = ns0
+            s0 = ns1
+            s1 = ns2
+            s2 = 0
+            k = int.wrapping_add(k, 1)
+        }
+        // Ramp-down 4 words into w[N-4..N-1]
+        let (s0, s1, s2) = more(s0, s1, s2, x1, y[31])
+        let (s0, s1, s2) = more(s0, s1, s2, x2, y[30])
+        let (s0, s1, s2) = more(s0, s1, s2, x3, y[29])
+        w[28] = s0
+        let (s0, s1, s2) = (s1, s2, 0u64)
+        let (s0, s1, s2) = more(s0, s1, s2, x2, y[31])
+        let (s0, s1, s2) = more(s0, s1, s2, x3, y[30])
+        w[29] = s0
+        let (s0, s1, s2) = (s1, s2, 0u64)
+        let (s0, s1, s2) = more(s0, s1, s2, x3, y[31])
+        w[30] = s0
+        w[31] = s1
+        i = int.wrapping_add(i, 4)
+    }
+}
+
+fn diag_double_32_split(
+    mut lo: Inline[u64, 32],
+    mut hi: Inline[u64, 32],
+    a: List[u64],
+    tmp: List[u64],
+) noalloc {
+    let x = list.slice(a, 0, 32)
+    let t = list.slice(tmp, 0, 64)
+    let mut carry = 0u64
+    let mut dbl = 0u64
+    let mut i = 0u64
+    while i < 16 {
+        let j = i << 1
+        let t0 = t[j]
+        let t1 = t[int.wrapping_add(j, 1)]
+        let (h, l) = int.mul_wide(x[i], x[i])
+        let d0 = (t0 << 1) | dbl
+        let d1 = (t1 << 1) | (t0 >> 63)
+        dbl = t1 >> 63
+        let (w0, c0) = int.add_carry(d0, l, carry != 0)
+        let (w1, c1) = int.add_carry(d1, h, c0)
+        carry = int.add_carry(0, 0, c1).0
+        lo[j] = w0
+        lo[int.wrapping_add(j, 1)] = w1
+        i = int.wrapping_add(i, 1)
+    }
+    while i < 32 {
+        let j = i << 1
+        let q = int.wrapping_sub(j, 32)
+        let t0 = t[j]
+        let t1 = t[int.wrapping_add(j, 1)]
+        let (h, l) = int.mul_wide(x[i], x[i])
+        let d0 = (t0 << 1) | dbl
+        let d1 = (t1 << 1) | (t0 >> 63)
+        dbl = t1 >> 63
+        let (w0, c0) = int.add_carry(d0, l, carry != 0)
+        let (w1, c1) = int.add_carry(d1, h, c0)
+        carry = int.add_carry(0, 0, c1).0
+        hi[q] = w0
+        hi[int.wrapping_add(q, 1)] = w1
+        i = int.wrapping_add(i, 1)
+    }
+}
+
+fn diag_double_16_split(
+    mut lo: Inline[u64, 16],
+    mut hi: Inline[u64, 16],
+    a: List[u64],
+    tmp: List[u64],
+) noalloc {
+    let av = list.slice(a, 0, 16)
+    let tv = list.slice(tmp, 0, 32)
+    let mut carry = 0u64
+    let mut sh = 0u64
+    let mut i = 0u64
+    while i < 8 {
+        let ai = list.slice(av, i, i + 2)
+        let (x0, x1) = (ai[0], ai[1])
+        let p = i << 1
+        let t = list.slice(tv, p, p + 4)
+        let (t0, t1, t2, t3) = (t[0], t[1], t[2], t[3])
+        let (d1, d0) = int.mul_wide(x0, x0)
+        let (d3, d2) = int.mul_wide(x1, x1)
+        let u0 = (t0 << 1) | sh
+        let u1 = (t1 << 1) | (t0 >> 63)
+        let u2 = (t2 << 1) | (t1 >> 63)
+        let u3 = (t3 << 1) | (t2 >> 63)
+        sh = t3 >> 63
+        let (r0, c) = int.add_carry(u0, d0, carry != 0)
+        let (r1, c) = int.add_carry(u1, d1, c)
+        let (r2, c) = int.add_carry(u2, d2, c)
+        let (r3, c) = int.add_carry(u3, d3, c)
+        carry = int.add_carry(0, 0, c).0
+        lo[p] = r0
+        lo[int.wrapping_add(p, 1)] = r1
+        lo[int.wrapping_add(p, 2)] = r2
+        lo[int.wrapping_add(p, 3)] = r3
+        i = int.wrapping_add(i, 2)
+    }
+    while i < 16 {
+        let ai = list.slice(av, i, i + 2)
+        let (x0, x1) = (ai[0], ai[1])
+        let p = i << 1
+        let t = list.slice(tv, p, p + 4)
+        let (t0, t1, t2, t3) = (t[0], t[1], t[2], t[3])
+        let (d1, d0) = int.mul_wide(x0, x0)
+        let (d3, d2) = int.mul_wide(x1, x1)
+        let u0 = (t0 << 1) | sh
+        let u1 = (t1 << 1) | (t0 >> 63)
+        let u2 = (t2 << 1) | (t1 >> 63)
+        let u3 = (t3 << 1) | (t2 >> 63)
+        sh = t3 >> 63
+        let (r0, c) = int.add_carry(u0, d0, carry != 0)
+        let (r1, c) = int.add_carry(u1, d1, c)
+        let (r2, c) = int.add_carry(u2, d2, c)
+        let (r3, c) = int.add_carry(u3, d3, c)
+        carry = int.add_carry(0, 0, c).0
+        let q = int.wrapping_sub(p, 16)
+        hi[q] = r0
+        hi[int.wrapping_add(q, 1)] = r1
+        hi[int.wrapping_add(q, 2)] = r2
+        hi[int.wrapping_add(q, 3)] = r3
+        i = int.wrapping_add(i, 2)
+    }
+}
+
+fn row8_bridge(
+    mut out8: Inline[u64, 8],
+    w8: List[u64],
+    q8: List[u64],
+    z16: List[u64],
+    c0_in: u64,
+    c1_in: u64,
+) -> (u64, u64) noalloc {
+    let wv = list.slice(w8, 0, 8)
+    let qv = list.slice(q8, 0, 8)
+    let zv = list.slice(z16, 0, 16)
+    let mut s0 = c0_in
+    let mut s1 = c1_in
+    let mut s2 = 0u64
+    let mut k = 0u64
+    while k < 8 {
+        let (ns0, ac0) = int.add_carry(s0, wv[k], false)
+        let (ns1, ac1) = int.add_carry(s1, 0, ac0)
+        let (ns2, _) = int.add_carry(s2, 0, ac1)
+        let (ns0, ns1, ns2) = more(ns0, ns1, ns2, qv[0], zv[int.wrapping_add(k, 8)])
+        let (ns0, ns1, ns2) = more(ns0, ns1, ns2, qv[1], zv[int.wrapping_add(k, 7)])
+        let (ns0, ns1, ns2) = more(ns0, ns1, ns2, qv[2], zv[int.wrapping_add(k, 6)])
+        let (ns0, ns1, ns2) = more(ns0, ns1, ns2, qv[3], zv[int.wrapping_add(k, 5)])
+        let (ns0, ns1, ns2) = more(ns0, ns1, ns2, qv[4], zv[int.wrapping_add(k, 4)])
+        let (ns0, ns1, ns2) = more(ns0, ns1, ns2, qv[5], zv[int.wrapping_add(k, 3)])
+        let (ns0, ns1, ns2) = more(ns0, ns1, ns2, qv[6], zv[int.wrapping_add(k, 2)])
+        let (ns0, ns1, ns2) = more(ns0, ns1, ns2, qv[7], zv[int.wrapping_add(k, 1)])
+        out8[k] = ns0
+        s0 = ns1
+        s1 = ns2
+        s2 = 0
+        k = int.wrapping_add(k, 1)
+    }
+    (s0, s1)
+}
+
+fn cancel_first_8(
+    mut x: Inline[u64, 8],
+    words: List[u64],
+    m: List[u64],
+    factor: u64,
+) -> (u64, u64) noalloc {
+    let t = list.slice(words, 0, 8)
+    let y = list.slice(m, 0, 8)
+    let t0 = t[0]
+    let x0 = int.wrapping_mul(t0, factor)
+    let (mh, ml) = int.mul_wide(x0, y[0])
+    let (_, c0) = int.add_carry(ml, t0, false)
+    let (s0, _) = int.add_carry(mh, 0, c0)
+    let (s0, ac0) = int.add_carry(s0, t[1], false)
+    let (s1, _) = int.add_carry(0, 0, ac0)
+    let (s0, s1, s2) = more(s0, s1, 0, x0, y[1])
+    let x1 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more(s0, s1, s2, x1, y[0])
+    let (s0, ac0) = int.add_carry(s1, t[2], false)
+    let (s1, ac1) = int.add_carry(s2, 0, ac0)
+    let (s2, _) = int.add_carry(0, 0, ac1)
+    let (s0, s1, s2) = more(s0, s1, s2, x0, y[2])
+    let (s0, s1, s2) = more(s0, s1, s2, x1, y[1])
+    let x2 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more(s0, s1, s2, x2, y[0])
+    let (s0, ac0) = int.add_carry(s1, t[3], false)
+    let (s1, ac1) = int.add_carry(s2, 0, ac0)
+    let (s2, _) = int.add_carry(0, 0, ac1)
+    let (s0, s1, s2) = more(s0, s1, s2, x0, y[3])
+    let (s0, s1, s2) = more(s0, s1, s2, x1, y[2])
+    let (s0, s1, s2) = more(s0, s1, s2, x2, y[1])
+    let x3 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more(s0, s1, s2, x3, y[0])
+    x[0] = x0
+    x[1] = x1
+    x[2] = x2
+    x[3] = x3
+    (s1, s2)
+}
+
+fn cancel_next_8(
+    mut x: Inline[u64, 8],
+    words: List[u64],
+    m: List[u64],
+    factor: u64,
+    low: u64,
+    high: u64,
+) -> (u64, u64) noalloc {
+    let t = list.slice(words, 0, 8)
+    let y = list.slice(m, 0, 8)
+    let x0 = x[0]
+    let x1 = x[1]
+    let x2 = x[2]
+    let x3 = x[3]
+    let (s0, ac0) = int.add_carry(low, t[4], false)
+    let (s1, ac1) = int.add_carry(high, 0, ac0)
+    let (s2, _) = int.add_carry(0, 0, ac1)
+    let (s0, s1, s2) = more(s0, s1, s2, x0, y[4])
+    let (s0, s1, s2) = more(s0, s1, s2, x1, y[3])
+    let (s0, s1, s2) = more(s0, s1, s2, x2, y[2])
+    let (s0, s1, s2) = more(s0, s1, s2, x3, y[1])
+    let x4 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more(s0, s1, s2, x4, y[0])
+    let (s0, ac0) = int.add_carry(s1, t[5], false)
+    let (s1, ac1) = int.add_carry(s2, 0, ac0)
+    let (s2, _) = int.add_carry(0, 0, ac1)
+    let (s0, s1, s2) = more(s0, s1, s2, x0, y[5])
+    let (s0, s1, s2) = more(s0, s1, s2, x1, y[4])
+    let (s0, s1, s2) = more(s0, s1, s2, x2, y[3])
+    let (s0, s1, s2) = more(s0, s1, s2, x3, y[2])
+    let (s0, s1, s2) = more(s0, s1, s2, x4, y[1])
+    let x5 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more(s0, s1, s2, x5, y[0])
+    let (s0, ac0) = int.add_carry(s1, t[6], false)
+    let (s1, ac1) = int.add_carry(s2, 0, ac0)
+    let (s2, _) = int.add_carry(0, 0, ac1)
+    let (s0, s1, s2) = more(s0, s1, s2, x0, y[6])
+    let (s0, s1, s2) = more(s0, s1, s2, x1, y[5])
+    let (s0, s1, s2) = more(s0, s1, s2, x2, y[4])
+    let (s0, s1, s2) = more(s0, s1, s2, x3, y[3])
+    let (s0, s1, s2) = more(s0, s1, s2, x4, y[2])
+    let (s0, s1, s2) = more(s0, s1, s2, x5, y[1])
+    let x6 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more(s0, s1, s2, x6, y[0])
+    let (s0, ac0) = int.add_carry(s1, t[7], false)
+    let (s1, ac1) = int.add_carry(s2, 0, ac0)
+    let (s2, _) = int.add_carry(0, 0, ac1)
+    let (s0, s1, s2) = more(s0, s1, s2, x0, y[7])
+    let (s0, s1, s2) = more(s0, s1, s2, x1, y[6])
+    let (s0, s1, s2) = more(s0, s1, s2, x2, y[5])
+    let (s0, s1, s2) = more(s0, s1, s2, x3, y[4])
+    let (s0, s1, s2) = more(s0, s1, s2, x4, y[3])
+    let (s0, s1, s2) = more(s0, s1, s2, x5, y[2])
+    let (s0, s1, s2) = more(s0, s1, s2, x6, y[1])
+    let x7 = int.wrapping_mul(s0, factor)
+    let (_, s1, s2) = more(s0, s1, s2, x7, y[0])
+    x[4] = x4
+    x[5] = x5
+    x[6] = x6
+    x[7] = x7
+    (s1, s2)
+}
+
+fn cancel_16(
+    mut ql: Inline[u64, 8],
+    mut qh: Inline[u64, 8],
+    w16: List[u64],
+    z: List[u64],
+    factor: u64,
+) -> (u64, u64) noalloc {
+    let mut tmp8: Inline[u64, 8] = [0; 8]
+    let (a0, a1) = cancel_first_8(mut ql, w16, z, factor)
+    let (a0, a1) = cancel_next_8(mut ql, w16, z, factor, a0, a1)
+    let (b0, b1) = row8_bridge(mut tmp8, list.slice(w16, 8, 16), inline.as_list(ql), z, a0, a1)
+    let t8 = inline.as_list(tmp8)
+    let (d0, d1) = cancel_first_8(mut qh, t8, z, factor)
+    let (d0, d1) = cancel_next_8(mut qh, t8, z, factor, d0, d1)
+    let (c0, cf) = int.add_carry(b0, d0, false)
+    let (c1, _) = int.add_carry(b1, d1, cf)
+    (c0, c1)
+}
+
+fn tail8(
+    mut out8: Inline[u64, 8],
+    h8: List[u64],
+    q8: List[u64],
+    zhi8: List[u64],
+    low: u64,
+    high: u64,
+) -> u64 noalloc {
+    let hv = list.slice(h8, 0, 8)
+    let x = list.slice(q8, 0, 8)
+    let y = list.slice(zhi8, 0, 8)
+    let x1 = x[1]
+    let x2 = x[2]
+    let x3 = x[3]
+    let x4 = x[4]
+    let x5 = x[5]
+    let x6 = x[6]
+    let x7 = x[7]
+    let y1 = y[1]
+    let y2 = y[2]
+    let y3 = y[3]
+    let y4 = y[4]
+    let y5 = y[5]
+    let y6 = y[6]
+    let y7 = y[7]
+    // col 0
+    let (s0, ac0) = int.add_carry(low, hv[0], false)
+    let (s1, ac1) = int.add_carry(high, 0, ac0)
+    let (s2, _) = int.add_carry(0, 0, ac1)
+    let (s0, s1, s2) = more(s0, s1, s2, x1, y7)
+    let (s0, s1, s2) = more(s0, s1, s2, x2, y6)
+    let (s0, s1, s2) = more(s0, s1, s2, x3, y5)
+    let (s0, s1, s2) = more(s0, s1, s2, x4, y4)
+    let (s0, s1, s2) = more(s0, s1, s2, x5, y3)
+    let (s0, s1, s2) = more(s0, s1, s2, x6, y2)
+    let (s0, s1, s2) = more(s0, s1, s2, x7, y1)
+    out8[0] = s0
+    // col 1
+    let (s0, ac0) = int.add_carry(s1, hv[1], false)
+    let (s1, ac1) = int.add_carry(s2, 0, ac0)
+    let (s2, _) = int.add_carry(0, 0, ac1)
+    let (s0, s1, s2) = more(s0, s1, s2, x2, y7)
+    let (s0, s1, s2) = more(s0, s1, s2, x3, y6)
+    let (s0, s1, s2) = more(s0, s1, s2, x4, y5)
+    let (s0, s1, s2) = more(s0, s1, s2, x5, y4)
+    let (s0, s1, s2) = more(s0, s1, s2, x6, y3)
+    let (s0, s1, s2) = more(s0, s1, s2, x7, y2)
+    out8[1] = s0
+    // col 2
+    let (s0, ac0) = int.add_carry(s1, hv[2], false)
+    let (s1, ac1) = int.add_carry(s2, 0, ac0)
+    let (s2, _) = int.add_carry(0, 0, ac1)
+    let (s0, s1, s2) = more(s0, s1, s2, x3, y7)
+    let (s0, s1, s2) = more(s0, s1, s2, x4, y6)
+    let (s0, s1, s2) = more(s0, s1, s2, x5, y5)
+    let (s0, s1, s2) = more(s0, s1, s2, x6, y4)
+    let (s0, s1, s2) = more(s0, s1, s2, x7, y3)
+    out8[2] = s0
+    // col 3
+    let (s0, ac0) = int.add_carry(s1, hv[3], false)
+    let (s1, ac1) = int.add_carry(s2, 0, ac0)
+    let (s2, _) = int.add_carry(0, 0, ac1)
+    let (s0, s1, s2) = more(s0, s1, s2, x4, y7)
+    let (s0, s1, s2) = more(s0, s1, s2, x5, y6)
+    let (s0, s1, s2) = more(s0, s1, s2, x6, y5)
+    let (s0, s1, s2) = more(s0, s1, s2, x7, y4)
+    out8[3] = s0
+    // col 4
+    let (s0, ac0) = int.add_carry(s1, hv[4], false)
+    let (s1, ac1) = int.add_carry(s2, 0, ac0)
+    let (s2, _) = int.add_carry(0, 0, ac1)
+    let (s0, s1, s2) = more(s0, s1, s2, x5, y7)
+    let (s0, s1, s2) = more(s0, s1, s2, x6, y6)
+    let (s0, s1, s2) = more(s0, s1, s2, x7, y5)
+    out8[4] = s0
+    // col 5
+    let (s0, ac0) = int.add_carry(s1, hv[5], false)
+    let (s1, ac1) = int.add_carry(s2, 0, ac0)
+    let (s2, _) = int.add_carry(0, 0, ac1)
+    let (s0, s1, s2) = more(s0, s1, s2, x6, y7)
+    let (s0, s1, s2) = more(s0, s1, s2, x7, y6)
+    out8[5] = s0
+    // col 6
+    let (s0, ac0) = int.add_carry(s1, hv[6], false)
+    let (s1, ac1) = int.add_carry(s2, 0, ac0)
+    let (s2, _) = int.add_carry(0, 0, ac1)
+    let (s0, s1, s2) = more(s0, s1, s2, x7, y7)
+    out8[6] = s0
+    // col 7
+    let (s0, ac0) = int.add_carry(s1, hv[7], false)
+    out8[7] = s0
+    int.add_carry(s2, 0, ac0).0
+}
+
+fn row16_shift_32(
+    mut w: Inline[u64, 32],
+    ql: List[u64],
+    qh: List[u64],
+    z: List[u64],
+    c0_in: u64,
+    c1_in: u64,
+) -> (u64, u64) noalloc {
+    let q0 = list.slice(ql, 0, 8)
+    let q1 = list.slice(qh, 0, 8)
+    let zv = list.slice(z, 0, 32)
+    let mut s0 = c0_in
+    let mut s1 = c1_in
+    let mut s2 = 0u64
+    let mut k = 0u64
+    while k < 16 {
+        let (ns0, ac0) = int.add_carry(s0, w[int.wrapping_add(k, 16)], false)
+        let (ns1, ac1) = int.add_carry(s1, 0, ac0)
+        let (ns2, _) = int.add_carry(s2, 0, ac1)
+        let (ns0, ns1, ns2) = more(ns0, ns1, ns2, q0[0], zv[int.wrapping_add(k, 16)])
+        let (ns0, ns1, ns2) = more(ns0, ns1, ns2, q0[1], zv[int.wrapping_add(k, 15)])
+        let (ns0, ns1, ns2) = more(ns0, ns1, ns2, q0[2], zv[int.wrapping_add(k, 14)])
+        let (ns0, ns1, ns2) = more(ns0, ns1, ns2, q0[3], zv[int.wrapping_add(k, 13)])
+        let (ns0, ns1, ns2) = more(ns0, ns1, ns2, q0[4], zv[int.wrapping_add(k, 12)])
+        let (ns0, ns1, ns2) = more(ns0, ns1, ns2, q0[5], zv[int.wrapping_add(k, 11)])
+        let (ns0, ns1, ns2) = more(ns0, ns1, ns2, q0[6], zv[int.wrapping_add(k, 10)])
+        let (ns0, ns1, ns2) = more(ns0, ns1, ns2, q0[7], zv[int.wrapping_add(k, 9)])
+        let (ns0, ns1, ns2) = more(ns0, ns1, ns2, q1[0], zv[int.wrapping_add(k, 8)])
+        let (ns0, ns1, ns2) = more(ns0, ns1, ns2, q1[1], zv[int.wrapping_add(k, 7)])
+        let (ns0, ns1, ns2) = more(ns0, ns1, ns2, q1[2], zv[int.wrapping_add(k, 6)])
+        let (ns0, ns1, ns2) = more(ns0, ns1, ns2, q1[3], zv[int.wrapping_add(k, 5)])
+        let (ns0, ns1, ns2) = more(ns0, ns1, ns2, q1[4], zv[int.wrapping_add(k, 4)])
+        let (ns0, ns1, ns2) = more(ns0, ns1, ns2, q1[5], zv[int.wrapping_add(k, 3)])
+        let (ns0, ns1, ns2) = more(ns0, ns1, ns2, q1[6], zv[int.wrapping_add(k, 2)])
+        let (ns0, ns1, ns2) = more(ns0, ns1, ns2, q1[7], zv[int.wrapping_add(k, 1)])
+        w[k] = ns0
+        s0 = ns1
+        s1 = ns2
+        s2 = 0
+        k = int.wrapping_add(k, 1)
+    }
+    (s0, s1)
+}
+
+fn mont_reduce_32_core(
+    mut w: Inline[u64, 32],
+    hi: List[u64],
+    m: List[u64],
+    factor: u64,
+) -> u64 noalloc {
+    let z = list.slice(m, 0, 32)
+    let zhi16 = list.slice(m, 16, 32)
+    let zhi8 = list.slice(m, 24, 32)
+    let mut ql: Inline[u64, 8] = [0; 8]
+    let mut qh: Inline[u64, 8] = [0; 8]
+    let mut t0: Inline[u64, 8] = [0; 8]
+    let mut t0o: Inline[u64, 8] = [0; 8]
+    let mut t1: Inline[u64, 8] = [0; 8]
+    let mut extra = 0u64
+    let mut i = 0u64
+    while i < 32 {
+        let (s0, s1) = cancel_16(mut ql, mut qh, inline.as_list(w), z, factor)
+        let (s0, s1) = row16_shift_32(mut w, inline.as_list(ql), inline.as_list(qh), z, s0, s1)
+        let (s0, cf) = int.add_carry(s0, extra, false)
+        let (s1, _) = int.add_carry(s1, 0, cf)
+        let c_mid = tail8(
+            mut t0,
+            list.slice(hi, i, int.wrapping_add(i, 8)),
+            inline.as_list(ql),
+            zhi8,
+            s0,
+            s1,
+        )
+        let (u0, u1) = row8_bridge(mut t0o, inline.as_list(t0), inline.as_list(qh), zhi16, 0, 0)
+        let (u0, cf) = int.add_carry(u0, c_mid, false)
+        let (u1, _) = int.add_carry(u1, 0, cf)
+        extra = tail8(
+            mut t1,
+            list.slice(hi, int.wrapping_add(i, 8), int.wrapping_add(i, 16)),
+            inline.as_list(qh),
+            zhi8,
+            u0,
+            u1,
+        )
+        let mut r = 0u64
+        while r < 8 {
+            w[int.wrapping_add(r, 16)] = t0o[r]
+            w[int.wrapping_add(r, 24)] = t1[r]
+            r = int.wrapping_add(r, 1)
+        }
+        i = int.wrapping_add(i, 16)
+    }
+    extra
+}
+
+pkg fn mont_square_32(mut out: List[u64], a: List[u64], m: List[u64], factor: u64) noalloc {
+    let mut tmp: Inline[u64, 64] = [0; 64]
+    sq32_off_4row(mut tmp, a)
+    let mut lo: Inline[u64, 32] = [0; 32]
+    let mut hi: Inline[u64, 32] = [0; 32]
+    diag_double_32_split(mut lo, mut hi, a, inline.as_list(tmp))
+    let over = mont_reduce_32_core(mut lo, inline.as_list(hi), m, factor)
+    lazy_settle_32(mut out, inline.as_list(lo), m, over)
+}
+
+pkg fn mont_mul_32(
+    mut out: List[u64],
+    a: List[u64],
+    b: List[u64],
+    m: List[u64],
+    factor: u64,
+) noalloc {
+    let mut lo: Inline[u64, 32] = [0; 32]
+    let mut hi: Inline[u64, 32] = [0; 32]
+    mul_32_4row(mut lo, mut hi, a, b)
+    let over = mont_reduce_32_core(mut lo, inline.as_list(hi), m, factor)
+    lazy_settle_32(mut out, inline.as_list(lo), m, over)
+}
+
+pkg fn mont_square_16(mut out: List[u64], a: List[u64], m: List[u64], factor: u64) noalloc {
+    let mut tmp: Inline[u64, 32] = [0; 32]
+    let mut lo: Inline[u64, 16] = [0; 16]
+    let mut hi: Inline[u64, 16] = [0; 16]
+    let (l0, h0) = sq16_off_0(mut tmp, a)
+    let (l1, h1) = sq16_off_1(mut tmp, a, l0, h0)
+    let (l2, h2) = sq16_off_2(mut tmp, a, l1, h1)
+    let (l3, h3) = sq16_off_3(mut tmp, a, l2, h2)
+    sq16_off_4(mut tmp, a, l3, h3)
+    diag_double_16_split(mut lo, mut hi, a, inline.as_list(tmp))
+    let over = mont_reduce_16_core(mut lo, inline.as_list(hi), m, factor)
+    lazy_settle_16(mut out, inline.as_list(lo), m, over)
+}
